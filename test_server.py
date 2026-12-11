@@ -128,7 +128,9 @@ class Tests(unittest.TestCase):
         t.start()
         u = "http://127.0.0.1:" + str(http.server_port)
         try:
-            self.assertEqual(requests.get(u + "/health").status_code, 200)
+            health = requests.get(u + "/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(health.json(), {"ok": True, "version": "0.7.1"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
