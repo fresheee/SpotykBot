@@ -18,6 +18,49 @@ import server as s
 
 
 class Tests(unittest.TestCase):
+    def test_import_preflight_recovery(self):
+        providers = []
+
+        def run(cmd, **kwargs):
+            providers.append(cmd[-1])
+            self.assertNotIn("BOT_TOKEN", kwargs["env"])
+            if len(providers) == 1:
+                kwargs["stdout"].write(
+                    b"check_ytmusic_connection ProxyError: 403 Forbidden"
+                )
+                return s.subprocess.CompletedProcess(cmd, 1)
+            Path(kwargs["cwd"], "test.mp3").write_bytes(b"test")
+            return s.subprocess.CompletedProcess(cmd, 0)
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(s.subprocess, "run", run),
+            self.assertLogs(level="WARNING"),
+        ):
+            result, files = s.download_audio(
+                "https://open.spotify.com/track/" + "A" * 22, td
+            )
+            self.assertEqual(len(files), 1)
+            self.assertEqual(providers, ["youtube-music", "youtube"])
+
+    def test_import_private_errors(self):
+        def run(cmd, **kwargs):
+            kwargs["stdout"].write(b"Processing query: privateURL No results")
+            return s.subprocess.CompletedProcess(cmd, 0)
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(s.subprocess, "run", side_effect=run) as call,
+            self.assertLogs(level="WARNING") as logs,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Не найдено") as err:
+                s.download_audio("https://open.spotify.com/track/" + "A" * 22, td)
+            self.assertEqual(call.call_count, 1)
+            self.assertNotIn("privateURL", str(err.exception) + str(logs.output))
+        self.assertIn("частоту", s.import_problem("HTTP 429", 1))
+        self.assertIn("FFmpeg", s.import_problem("FFmpegError", 1))
+        self.assertIn("памяти", s.import_problem("", -9))
+
     def setUp(self):
         s.DB = Path(TEMP.name) / "test.sqlite"
         s.DB.unlink(missing_ok=True)

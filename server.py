@@ -319,6 +319,107 @@ def job_status(jid, status, detail):
         )
 
 
+def import_problem(output, code):
+    log = output.lower()
+    if "no space left" in log:
+        return "На сервере закончилось временное место."
+    if code in (-9, 137):
+        return "Процесс остановлен сервером. Проверь лимит памяти Railway."
+    if "unrecognized arguments" in log or "invalid choice" in log:
+        return "Версия spotDL не поддерживает параметры запуска."
+    if "ffmpegerror" in log or "ffmpeg is not installed" in log:
+        return "Ошибка обработки звука FFmpeg."
+    if "429" in log or "too many requests" in log:
+        return "Источник ограничил частоту запросов. Повтори позже."
+    if "check_ytmusic_connection" in log:
+        return "spotDL не смог подключиться к YouTube Music перед поиском."
+    if "sign in to confirm" in log or "not a bot" in log:
+        return "Источник аудио требует подтверждения входа."
+    if "certificate_verify_failed" in log:
+        return "Не удалось проверить сертификат источника."
+    if "invalid_client" in log or "invalid client" in log:
+        return "Spotify отклонил авторизацию приложения."
+    if "403 forbidden" in log or "http error 403" in log:
+        return "Источник отклонил запрос сервера (403)."
+    if "no results" in log or "no matching" in log or "lookuperror" in log:
+        return "Не найдено подходящей записи."
+    if "failed to fetch secrets" in log or "spotipy" in log or "spotifyerror" in log:
+        return "Не удалось получить данные из каталога Spotify."
+    if "downloaderror" in log or "audioprovidererror" in log:
+        return "Источник аудио не вернул запись."
+    if "timeout" in log or "connectionerror" in log:
+        return "Сбой соединения с музыкальным сервисом."
+    return f"spotDL не создал MP3 (код завершения {code})."
+
+
+def download_audio(url, td):
+    # Keep provider output private. It can contain signed URLs and credentials.
+    command = [
+        "spotdl",
+        "download",
+        url,
+        "--output",
+        "{track-id} - {title}.{output-ext}",
+        "--format",
+        "mp3",
+        "--threads",
+        "1",
+        "--bitrate",
+        "128k",
+        "--simple-tui",
+    ]
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k
+        in (
+            "PATH",
+            "LANG",
+            "LC_ALL",
+            "SSL_CERT_FILE",
+            "REQUESTS_CA_BUNDLE",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+        )
+    }
+    env.update(HOME=td, TMPDIR=td, XDG_CONFIG_HOME=td, PYTHONUNBUFFERED="1")
+    deadline = time.monotonic() + 1800
+    for provider in ("youtube-music", "youtube"):
+        with tempfile.TemporaryFile(dir=td) as log:
+            try:
+                result = subprocess.run(
+                    command + ["--audio", provider],
+                    cwd=td,
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=max(1, deadline - time.monotonic()),
+                )
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Истекло время обработки spotDL.")
+            except FileNotFoundError:
+                raise RuntimeError("На сервере не установлен spotDL.")
+            files = sorted(Path(td).glob("*.mp3"))
+            if files:
+                return result, files
+            log.seek(max(0, log.tell() - 65536))
+            output = log.read().decode(errors="replace")
+        reason = import_problem(output, result.returncode)
+        logging.warning(
+            "spotDL provider=%s exit=%d: %s", provider, result.returncode, reason
+        )
+        # Retry only if initialization failed before any track was searched.
+        if (
+            provider == "youtube-music"
+            and "check_ytmusic_connection" in output
+            and "Processing query:" not in output
+            and result.returncode
+        ):
+            continue
+        raise RuntimeError(reason + " Можно отправить разрешённый MP3 до 20 МБ боту.")
+
+
 def worker():
     while True:
         jid, url, follow = JOBS.get()
@@ -328,33 +429,7 @@ def worker():
                 continue
             job_status(jid, "running", "spotDL обрабатывает ссылку")
             with tempfile.TemporaryDirectory(prefix="music-import-") as td:
-                # No shell; Spotify URL is strictly validated. No permanent audio on server.
-                try:
-                    result = subprocess.run(
-                        [
-                            "spotdl",
-                            "download",
-                            url,
-                            "--output",
-                            td + "/{artists} - {title}.{output-ext}",
-                            "--format",
-                            "mp3",
-                            "--threads",
-                            "2",
-                            "--bitrate",
-                            "128k",
-                        ],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=1800,
-                    )
-                except subprocess.TimeoutExpired:
-                    raise RuntimeError("Истекло время обработки spotDL.")
-                files = sorted(Path(td).rglob("*.mp3"))
-                if not files:
-                    raise RuntimeError(
-                        "spotDL не вернул MP3. Источник или каталог могут быть недоступны."
-                    )
+                result, files = download_audio(url, td)
                 skipped = max(0, len(files) - MAX_TRACKS)
                 for f in files[:MAX_TRACKS]:
                     if cancelled(jid):
