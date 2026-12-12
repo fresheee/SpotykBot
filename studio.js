@@ -223,7 +223,7 @@ audio.addEventListener('play',applySound)
 function settings(){
  const s=sound()
  const slider=(key,label,min,max,val)=>`<label>${label} <output>${val}</output><input type="range" min="${min}" max="${max}" data-key="${key}" value="${val}"></label>`
- panel('Настройки',`${themes.picker()}<p>Spotyk 0.11.0 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
+ panel('Настройки',`${themes.picker()}<p>Spotyk 0.12.0 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
  <label><input id="discover" type="checkbox" ${state.options.discover?'checked':''}> Открывать новое в медиатеке</label><p>Если выключено, на главной будут только выбранные артисты.</p>
  <h3>Звук</h3><label><input type="checkbox" id="enabled" ${s.enabled?'checked':''}> Обработка звука и эквалайзер</label>
  <p>На iPhone обработка может прерываться при блокировке. Для стандартного плеера отключи её и перезапусти приложение.</p>
@@ -266,16 +266,6 @@ function settings(){
  }
  $('#drop').onclick=()=>{if(index()>=0){s.custom.splice(index(),1);commit();settings()}else alert('Выбери свой пресет')}
  $('#reset').onclick=()=>{delete state.options.sound;applySound();save();settings()}
-}
-async function jobsPanel(){
- try{
- const jobs=await api('/api/jobs')
- panel('Импорт','<p>Для импорта из медиатеки пришли боту скриншоты или список «Артист — Трек». Для отмены загрузки дождись окончания текущей операции.</p><button onclick="jobsPanel()">Обновить</button>'+jobs.map((j,i)=>'<p>'+esc(j.detail)+'</p>'+(j.status==='done'?'':'<button data-job="'+i+'">'+(['error','cancelled'].includes(j.status)?'Повторить':'Отменить')+'</button>')).join(''))
- for(const el of $$('[data-job]'))el.onclick=async()=>{
- const j=jobs[el.dataset.job]
- try{await api(['/error','/cancelled'].includes('/'+j.status)?'/api/retry':'/api/cancel',{id:j.id});jobsPanel()}catch(e){alert(e.message)}
- }
- }catch(e){alert(e.message)}
 }
 async function restoreFile(file){
  if(!file||!confirm('Восстановить треки и настройки в пустую базу?')) return

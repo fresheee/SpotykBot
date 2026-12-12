@@ -101,7 +101,7 @@ body:is([data-theme=ipod],[data-theme=arcade]) :is(.primary,.chip.selected,.add-
 #device .pod-pages .release-tile{text-align:left;color:#142137;padding:0}
 #device .pod-pages :is(.cat-art,.category,.intro,.artist-head,.artist-panel,.queue-row){background:linear-gradient(150deg,#f3f6fb,#cddaea)!important;color:#172e47;border-radius:4px;padding:9px}
 #device .pod-pages .category{height:60px;font-size:14px}
-#device .pod-pages :is(.catalog-actions button,.secondary-btn,.chip,.sheet button,.get,.toggle-artist,.artist-add,.add-button,.round,.cat-tabs button,.primary,summary){
+#device .pod-pages :is(.secondary-btn,.chip,.sheet button,.get,.toggle-artist,.artist-add,.add-button,.round,.cat-tabs button,.primary,summary){
  color:#1e3551;background:linear-gradient(white,#e3eaf3 48%,#ccd6e3 50%,#f1f6fc);border:1px solid #9baabc;box-shadow:0 1px 1px #17294322;border-radius:6px;font-size:13px;padding:8px 10px;font-weight:bold;margin:2px
 }
 #device .pod-pages :is(.chip.selected,.primary,.add-button,.play,[aria-pressed=true]:not(#fav,#dislike),.pod-focus,.track:has(.pod-focus),.track:active,.library-row:active,.cat-row:active){
@@ -117,8 +117,6 @@ body:is([data-theme=ipod],[data-theme=arcade]) :is(.primary,.chip.selected,.add-
 #device .pod-pages #curve{stroke:#8999ae;background:#e8f0fa}
 #device .pod-pages #curve polyline{stroke:#1d73c7}
 #device .pod-pages .link-form{background:none;padding:6px}
-#device .pod-pages #catalog-form{display:flex;gap:4px}
-#device .pod-pages #query{min-width:0;flex:1}
 #device .pod-pages #now:before{display:none}
 #device #now .deck{display:grid;grid-template-columns:40% 1fr;grid-template-rows:auto 1fr auto auto;gap:2px 12px;padding:0 12px;background:linear-gradient(#fff 60%,#e0e8f0)}
 #device #now .deck>:is(.bar,div:nth-child(4)){grid-column:1/-1;width:100%;margin:0}
@@ -150,7 +148,6 @@ body:is([data-theme=ipod],[data-theme=arcade]) :is(.primary,.chip.selected,.add-
 #device .pod-pages .artist-head{min-height:110px}
 #device .pod-pages .external{color:#0862bb}
 #device .pod-pages input::placeholder{color:#647487}
-#device .pod-pages #query{font-size:16px}
 #device .pod-pages #studio input[type=file]{font-size:12px}
 #device .pod-pages .deck .transport button{height:42px}
 #device .pod-pages .deck .transport button svg{width:23px;height:23px}

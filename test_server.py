@@ -23,231 +23,29 @@ class Tests(unittest.TestCase):
         s.DB.unlink(missing_ok=True)
         s.init()
 
-    def test_video_links(self):
-        for base in [
-            "https://youtu.be/",
-            "https://www.youtube.com/shorts/",
-            "https://music.youtube.com/watch?v=",
-        ]:
-            self.assertEqual(
-                s.yt.canonical(
-                    base + "abcdefghijk&list=1"
-                    if base.endswith("=")
-                    else base + "abcdefghijk?si=test"
-                ),
-                s.yt.BASE + "abcdefghijk",
-            )
-        for link in [
-            "https://youtube.com.fake.org/watch?v=abcdefghijk",
-            "https://youtube.com@evil.org/watch?v=abcdefghijk",
-            "https://youtu.be/short",
-            "http://youtube.com/watch?v=abcdefghijk",
-            "https://youtube.com/playlist?list=abcdefghijkl",
-        ]:
-            with self.assertRaises(ValueError):
-                s.yt.canonical(link)
-
-    def test_old_job_retired(self):
+    def test_old_jobs_retired(self):
         with s.conn() as c:
-            c.execute(
-                "INSERT INTO jobs VALUES('old','https://old.invalid/','running','',0,1)"
-            )
-        with patch.object(s, "JOBS") as q:
-            s.init()
-            q.put.assert_not_called()
+            for i, url in enumerate(("https://old.invalid/", "catalog:[]")):
+                c.execute(
+                    "INSERT INTO jobs VALUES(?,?,'running','',0,1)", (str(i), url)
+                )
+        s.init()
         with s.conn() as c:
             self.assertEqual(
-                c.execute("SELECT status FROM jobs").fetchone()[0], "retired"
+                c.execute("SELECT COUNT(*) FROM jobs WHERE status='retired'").fetchone()[0], 2
             )
 
-    def test_video_playlist(self):
-        info = {
-            "title": "Set",
-            "entries": [
-                {"id": "abcdefghijk", "title": "First"},
-                {"id": "zzzzzzzzzzz", "title": "Second"},
-            ],
-        }
-        with patch.object(s.yt, "run", return_value=info):
-            items = s.yt.lookup("https://youtube.com/playlist?list=PLabcdefghijk")
-            self.assertEqual([x["position"] for x in items], [1, 2])
-            self.assertEqual(items[1]["album"], "Set")
-            key = s.catalog.remember(dict(items[0], tracks=items))["key"]
-            self.assertEqual(s.catalog.payload(key), items)
-            info["entries"] *= 26
-            with self.assertRaises(ValueError):
-                s.yt.lookup("https://youtube.com/playlist?list=PLabcdefghijk")
-
-    def test_video_errors_private(self):
-        with patch.object(
-            s.subprocess,
-            "run",
-            return_value=s.subprocess.CompletedProcess(
-                [], 1, b"", b"HTTP 403 private-url"
-            ),
-        ) as call:
-            with self.assertRaisesRegex(s.yt.ImportIssue, "403") as error:
-                s.yt.lookup("Test artist")
-            self.assertNotIn("private-url", str(error.exception))
-            self.assertNotIn("BOT_TOKEN", call.call_args.kwargs["env"])
-            self.assertEqual(call.call_args.args[0][-1], "ytsearch7:Test artist")
-
-    def test_video_audio_pipeline(self):
-        import shutil, subprocess
-
-        if not shutil.which("ffmpeg"):
-            self.skipTest("ffmpeg required")
-
-        def source(td, args, target, timeout):
-            self.assertIn("--no-playlist", args)
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-loglevel",
-                    "error",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "sine=frequency=440:duration=2",
-                    str(Path(td) / "source.m4a"),
-                ],
-                check=True,
-            )
-            return {
-                "title": "Video",
-                "track": "Tone",
-                "artist": "Tester",
-                "album": "Demo",
-                "id": "abcdefghijk",
-                "duration": 2,
-            }
-
-        def upload(method, data, files, timeout):
-            self.assertEqual(method, "sendAudio")
-            stream = files["audio"][1]
-            self.assertAlmostEqual(s.yt.MP3(stream).info.length, 2, delta=0.1)
-            return {
-                "audio": {"file_id": "f", "file_unique_id": "u", "file_size": 30000}
-            }
-
-        with (
-            patch.object(s.yt, "run", side_effect=source) as run,
-            patch.object(s, "tg", side_effect=upload),
-            patch.object(s, "say"),
-            patch.object(s, "cancelled", return_value=False),
-        ):
-            s.catalog_worker(
-                "x",
-                [s.yt.video("https://youtu.be/abcdefghijk") for _ in range(2)],
-                False,
-            )
-            self.assertEqual(run.call_count, 1)
+    def test_import_commands_do_not_start_downloads(self):
+        for text in ("/import https://example.org/song", "https://example.org/song"):
+            with patch.object(s, "say") as send:
+                s.handle_update({"message": {
+                    "chat": {"type": "private", "id": 42},
+                    "from": {"id": 42},
+                    "text": text,
+                }})
+                self.assertIn("отключена", send.call_args.args[1])
         with s.conn() as c:
-            self.assertEqual(
-                tuple(c.execute("SELECT title,artist,album FROM tracks").fetchone()),
-                ("Tone", "Tester", "Demo"),
-            )
-
-    def test_selection_restrictions(self):
-        c = s.catalog
-        for url in [
-            "https://archive.org.example.com/a",
-            "http://archive.org/a",
-            "https://user@archive.org/a",
-            "https://localhost/a",
-            "https://archive.org:9000/a",
-        ]:
-            self.assertFalse(c.safe(url, c.IA))
-        row = c.record(
-            c.AM,
-            "Singer",
-            "Song",
-            "https://music.apple.com",
-            "https://archive.org/song.mp3",
-        )
-        with self.assertRaises(ValueError):
-            c.payload(c.remember(row)["key"])
-        with self.assertRaises(ValueError):
-            c.payload("https://archive.org/test")
-        allowed = c.record(c.IA, "Artist", "Title", "", "https://archive.org/test.mp3")
-        public = c.remember(allowed)
-        self.assertNotIn("media", public)
-        self.assertEqual(c.payload(public["key"]), [allowed])
-        with patch.object(c.time, "monotonic", return_value=time.monotonic() + 3600):
-            with self.assertRaises(ValueError):
-                c.payload(public["key"])
-
-    def test_archive_album(self):
-        c = s.catalog
-        meta = {
-            "metadata": {"licenseurl": "https://creativecommons.org/licenses/by/4.0/"},
-            "files": [
-                {"name": str(i) + ".mp3", "size": "3000", "track": str(i)}
-                for i in [3, 1, 2]
-            ],
-        }
-        release = c.record(
-            c.IA,
-            "Artist",
-            "EP",
-            "https://archive.org/details/test",
-            kind="album",
-            ref="test",
-            art="",
-        )
-        with patch.object(c, "get", return_value=meta):
-            data = c.album(c.remember(release)["key"])
-            self.assertEqual([row["title"] for row in data["tracks"]], ["1", "2", "3"])
-            self.assertEqual(len(c.payload(data["key"])), 3)
-            meta["files"][0]["size"] = str(c.LIMIT + 1)
-            blocked = c.album(c.remember(release)["key"])
-            self.assertFalse(blocked["download"])
-            with self.assertRaises(ValueError):
-                c.payload(blocked["key"])
-            meta["metadata"].clear()
-            self.assertEqual(c.archive_tracks(release), [])
-
-    def test_catalog_duplicates(self):
-        c = s.catalog
-        item = c.record(
-            c.IA,
-            "Artist",
-            "Song",
-            "https://archive.org/details/test",
-            "https://archive.org/test.mp3",
-            album="EP",
-            position=4,
-            release="ia:test",
-        )
-        path = Path(TEMP.name) / "test.mp3"
-        path.write_bytes(b"audio")
-        posted = {
-            "audio": {
-                "file_unique_id": "audio1",
-                "file_id": "telegram1",
-                "file_size": 5,
-            }
-        }
-        with (
-            patch.object(c, "fetch_audio", return_value=path),
-            patch.object(s, "cancelled", return_value=False),
-            patch.object(s, "say"),
-            patch.object(s, "tg", return_value=posted) as tg,
-        ):
-            s.catalog_worker("1", [item, item], False)
-            tg.assert_called_once()
-        with s.conn() as db:
-            row = db.execute(
-                "SELECT title,artist,album,position_no,release_key FROM tracks"
-            ).fetchone()
-            self.assertEqual(tuple(row), ("Song", "Artist", "EP", 4, "ia:test"))
-
-    def test_provider_failure(self):
-        c = s.catalog
-        with patch.object(c, "get", side_effect=s.requests.ConnectionError):
-            data = c.search("Artist")
-            self.assertIn(c.AU, data["failed"])
-            self.assertEqual(data["tracks"], [])
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 0)
 
     def test_auth(self):
         d = {
@@ -305,18 +103,17 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.11.0"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.12.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
                 requests.get(u + "/api/library", headers=h).json()["tracks"], []
             )
-            self.assertEqual(
-                requests.post(
-                    u + "/api/import", headers=h, json={"authorized": False}
-                ).status_code,
-                400,
-            )
+            for route in ("import", "catalog", "youtube", "album", "acquire", "retry", "cancel"):
+                with self.subTest(route=route):
+                    result = requests.post(u + "/api/" + route, headers=h, json={"authorized": True})
+                    self.assertEqual(result.status_code, 404)
+            self.assertEqual(requests.get(u + "/api/jobs", headers=h).status_code, 404)
         finally:
             http.shutdown()
             http.server_close()
@@ -330,17 +127,6 @@ class Tests(unittest.TestCase):
             code = s.issue_code()
         with patch.object(s.time, "monotonic", return_value=301):
             self.assertFalse(s.redeem(code))
-
-    def test_queue_restart(self):
-        with patch.object(s, "JOBS") as q:
-            jid = s.enqueue("https://youtu.be/abcdefghijk")
-            s.job_status(jid, "running", "test")
-            q.reset_mock()
-            s.init()
-            self.assertEqual(q.put.call_args.args[0][0], jid)
-            s.job_status(jid, "cancelled", "")
-            s.job_status(jid, "done", "")
-            self.assertTrue(s.cancelled(jid))
 
     def test_draft(self):
         self.test_index()

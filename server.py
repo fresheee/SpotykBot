@@ -3,12 +3,10 @@ import hmac
 import json
 import logging
 import os
-import queue
 import re
 import secrets
 import sqlite3
 import subprocess
-import tempfile
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -16,9 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-import catalog
 import requests
-import youtube_import as yt
 
 TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER = int(os.getenv("OWNER_ID", "0"))
@@ -29,7 +25,6 @@ ROOT.mkdir(parents=True, exist_ok=True)
 DB = ROOT / "library.sqlite"
 MAX = 20_000_000
 
-JOBS = queue.Queue()
 LOCK = threading.Lock()
 
 DATABASE = os.getenv("DATABASE_URL", "")
@@ -115,19 +110,12 @@ def init():
         if DATABASE:
             for table in ("tracks", "jobs", "settings", "updates", "uploads"):
                 execute(c, "ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY")
+        # Keep history for existing installations without restarting retired imports.
         execute(
             c,
-            "UPDATE jobs SET status='queued',detail='Возобновление' WHERE status='running'",
+            "UPDATE jobs SET status='retired',detail='Импорт по ссылкам отключён' "
+            "WHERE status IN ('queued','running','error','cancelled')",
         )
-        execute(
-            c,
-            "UPDATE jobs SET status='retired',detail='Старый способ импорта отключён' WHERE substr(url,1,8)<>'catalog:' AND status IN ('queued','running','error','cancelled')",
-        )
-        pending = execute(
-            c, "SELECT * FROM jobs WHERE status='queued' ORDER BY created"
-        ).fetchall()
-    for r in pending:
-        JOBS.put((r["id"], r["url"], r["follow"]))
 
 
 def tg(method, data=None, files=None, timeout=35):
@@ -278,182 +266,6 @@ def register_audio(msg, album="", follow=True):
                 )
             save_preferences(p)
     return bool(cur.rowcount)
-
-
-def enqueue(raw, follow=True):
-    return queue_job(
-        "catalog:" + json.dumps([yt.video(raw)], ensure_ascii=False), follow
-    )
-
-
-def queue_job(url, follow):
-    if not url.startswith("catalog:"):
-        raise ValueError("Задание устарело.")
-    if not CHANNEL:
-        raise ValueError("Сначала настрой CHANNEL_ID.")
-    jid = secrets.token_hex(12)
-    with LOCK, conn() as c:
-        if (
-            execute(
-                c,
-                "SELECT count(*) AS total FROM jobs WHERE status IN ('queued','running')",
-            ).fetchone()["total"]
-            >= 3
-        ):
-            raise ValueError("Очередь заполнена.")
-        execute(
-            c,
-            "INSERT INTO jobs VALUES(?,?,?,?,?,?)",
-            (jid, url, "queued", "В очереди", int(follow), int(time.time())),
-        )
-    JOBS.put((jid, url, follow))
-    return jid
-
-
-def cancelled(jid):
-    with conn() as c:
-        return (
-            execute(c, "SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()[
-                "status"
-            ]
-            == "cancelled"
-        )
-
-
-def job_status(jid, status, detail):
-    with conn() as c:
-        execute(
-            c,
-            "UPDATE jobs SET status=?,detail=? WHERE id=? AND status<>'cancelled'",
-            (status, detail, jid),
-        )
-
-
-def catalog_worker(jid, items, follow):
-    saved = existing = 0
-    failed = []
-    for i, item in enumerate(items, 1):
-        if cancelled(jid):
-            return
-        job_status(
-            jid,
-            "running",
-            f"{i}/{len(items)} · {item['artist']} — {item['title']} · добавлено {saved}",
-        )
-        try:
-            with tempfile.TemporaryDirectory(prefix="spotyk-") as td:
-                if item["source"] == catalog.YT:
-                    with conn() as c:
-                        known = execute(
-                            c,
-                            "SELECT id FROM tracks WHERE source_page=?",
-                            (item["page"],),
-                        ).fetchone()
-                        if known:
-                            execute(
-                                c,
-                                "UPDATE tracks SET hidden=0 WHERE id=?",
-                                (known["id"],),
-                            )
-                            existing += 1
-                            continue
-                    path = yt.download(item, td)
-                else:
-                    path = catalog.fetch_audio(item, td)
-                if cancelled(jid):
-                    return
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                with conn() as c:
-                    known = execute(
-                        c, "SELECT id FROM tracks WHERE digest=?", (digest,)
-                    ).fetchone()
-                    if known:
-                        execute(
-                            c, "UPDATE tracks SET hidden=0 WHERE id=?", (known["id"],)
-                        )
-                        existing += 1
-                        continue
-                with path.open("rb") as stream:
-                    posted = tg(
-                        "sendAudio",
-                        {
-                            "chat_id": CHANNEL,
-                            "performer": item["artist"],
-                            "title": item["title"],
-                            "caption": (
-                                item["source"]
-                                + " · "
-                                + item["page"]
-                                + " "
-                                + item.get("license", "")
-                            )[:950],
-                        },
-                        files={"audio": ("track.mp3", stream, "audio/mpeg")},
-                        timeout=120,
-                    )
-                posted["audio"].update(performer=item["artist"], title=item["title"])
-                register_audio(posted, item.get("album", ""), follow)
-                uid = posted["audio"]["file_unique_id"]
-                with conn() as c:
-                    execute(
-                        c,
-                        "UPDATE tracks SET digest=?,position_no=?,release_key=?,art_url=?,source_page=? WHERE unique_id=?",
-                        (
-                            digest,
-                            item.get("position", 0),
-                            item.get("release", ""),
-                            item.get("art", ""),
-                            item["page"],
-                            uid,
-                        ),
-                    )
-                    execute(
-                        c,
-                        "INSERT INTO uploads VALUES(?,?) ON CONFLICT DO NOTHING",
-                        (digest, uid),
-                    )
-                saved += 1
-        except Exception as e:
-            reason = "файл недоступен"
-            if isinstance(e, yt.ImportIssue):
-                reason = str(e)
-            elif isinstance(e, RuntimeError):
-                reason = "ошибка Telegram"
-            elif isinstance(e, ValueError) and str(e) in (
-                "Больше 20 МБ",
-                "Неподдерживаемый файл",
-            ):
-                reason = str(e)
-            elif isinstance(e, subprocess.SubprocessError):
-                reason = "ошибка конвертации"
-            failed.append(item["title"][:45] + " (" + reason + ")")
-            logging.warning("catalog import: %s %s", item["source"], type(e).__name__)
-    if cancelled(jid):
-        return
-    detail = f"Добавлено {saved} из {len(items)} · уже есть {existing}."
-    if failed:
-        detail += " Пропущено: " + ", ".join(failed)
-    job_status(jid, "error" if failed else "done", detail)
-    say(OWNER, detail[:4000])
-
-
-def worker():
-    while True:
-        jid, url, follow = JOBS.get()
-        try:
-            if cancelled(jid):
-                continue
-            if not url.startswith("catalog:"):
-                raise ValueError()
-            catalog_worker(jid, json.loads(url[8:]), follow)
-        except Exception as e:
-            logging.warning("Import failed: %s", type(e).__name__)
-            if not cancelled(jid):
-                job_status(
-                    jid, "error", "Ошибка импорта. Проверь очередь и повтори запрос."
-                )
-        finally:
-            JOBS.task_done()
 
 
 wake = threading.Event()
@@ -629,7 +441,7 @@ def handle_update(upd):
         )
         say(
             uid,
-            "/login — код для iPhone. Пришли скриншоты или список «Артист — Трек». Отправь разрешённый MP3 или /import ССЫЛКА_НА_ВИДЕО_YOUTUBE (подтверждая право на скачивание). /id — твой ID. Перешли сообщение из канала, чтобы узнать его ID.",
+            "/login — код для iPhone. Пришли скриншоты или список «Артист — Трек». Отправь аудиофайл до 20 МБ. /id — твой ID. Перешли сообщение из канала, чтобы узнать его ID.",
             markup,
         )
         return
@@ -664,12 +476,6 @@ def handle_update(upd):
             say(uid, "Трек добавлен в облачную медиатеку.")
         except Exception:
             say(uid, "Не удалось добавить файл. Проверь размер и права бота в канале.")
-    elif text.startswith("/import "):
-        try:
-            jid = enqueue(text[8:].strip())
-            say(uid, "Импорт поставлен в очередь: " + jid)
-        except ValueError as e:
-            say(uid, str(e))
     elif (
         m.get("photo")
         or text == "/clear"
@@ -677,18 +483,8 @@ def handle_update(upd):
         or (text and not text.startswith(("/", "https://", "http://")) and not origin)
     ):
         import_list(m, text)
-    elif text.startswith("https://"):
-        try:
-            url = yt.canonical(text, True)
-            if url.startswith(yt.LIST):
-                say(
-                    uid,
-                    "Открой «Создать → YouTube» в Spotyk и проверь список перед добавлением.",
-                )
-            else:
-                say(uid, "Если скачивание разрешено, отправь команду /import " + url)
-        except ValueError:
-            say(uid, "Пришли ссылку на видео YouTube или аудиофайл.")
+    elif text.startswith(("https://", "http://", "/import")):
+        say(uid, "Загрузка по ссылкам отключена. Пришли аудиофайл до 20 МБ.")
 
 
 def validate_init(raw, now=None):
@@ -832,69 +628,6 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if not self.authed():
                 return self.reply(401, {"error": "Нужна авторизация Telegram."})
-            if self.path == "/api/youtube":
-                try:
-                    query = d.get("query", "")
-                    rows = yt.lookup(query)
-                    return self.reply(
-                        200,
-                        {
-                            "tracks": [catalog.remember(t) for t in rows],
-                            "album": catalog.remember(
-                                dict(
-                                    rows[0],
-                                    tracks=rows,
-                                    title=rows[0]["album"],
-                                    media="",
-                                )
-                            )
-                            if rows[0].get("release")
-                            else None,
-                        },
-                    )
-                except yt.ImportIssue as e:
-                    return self.reply(400, {"error": str(e)})
-            if self.path in ("/api/catalog", "/api/album", "/api/acquire"):
-                try:
-                    if self.path == "/api/catalog":
-                        return self.reply(200, catalog.search(d.get("query", "")))
-                    if self.path == "/api/album":
-                        return self.reply(200, catalog.album(d["key"]))
-                    if d.get("authorized") is not True:
-                        raise ValueError("Подтверди разрешение на скачивание.")
-                    items = catalog.payload(d["key"])
-                    return self.reply(
-                        202,
-                        {
-                            "id": queue_job(
-                                "catalog:" + json.dumps(items, ensure_ascii=False),
-                                bool(d.get("follow")),
-                            )
-                        },
-                    )
-                except ValueError as e:
-                    return self.reply(400, {"error": str(e)[:160]})
-                except (KeyError, requests.RequestException):
-                    return self.reply(
-                        502, {"error": "Источник недоступен. Повтори поиск позже."}
-                    )
-            if self.path in ("/api/cancel", "/api/retry"):
-                with conn() as c:
-                    row = execute(
-                        c, "SELECT * FROM jobs WHERE id=?", (d.get("id"),)
-                    ).fetchone()
-                    if not row:
-                        return self.reply(404, {})
-                    if self.path == "/api/cancel":
-                        execute(
-                            c,
-                            "UPDATE jobs SET status='cancelled',detail='Отмена запрошена' WHERE id=? AND status IN ('queued','running')",
-                            (row["id"],),
-                        )
-                        return self.reply(200, {"ok": True})
-                if row["status"] not in ("error", "cancelled"):
-                    raise ValueError()
-                return self.reply(202, {"id": queue_job(row["url"], row["follow"])})
             if self.path == "/api/restore":
                 try:
                     restore(d)
@@ -906,12 +639,6 @@ class Handler(BaseHTTPRequestHandler):
                         },
                     )
                 return self.reply(200, {"ok": True})
-            if self.path == "/api/import":
-                if d.get("authorized") is not True:
-                    raise ValueError("Подтверди разрешение на скачивание.")
-                return self.reply(
-                    202, {"id": enqueue(d.get("url", ""), bool(d.get("follow", True)))}
-                )
             if self.path == "/api/preferences":
                 p = {
                     k: d.get(k, v)
@@ -943,7 +670,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(
                 400,
                 {
-                    "error": "Некорректный запрос или ссылка; проверь настройки и разрешение."
+                    "error": "Некорректный запрос. Проверь настройки."
                 },
             )
         except Exception:
@@ -952,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.11.0"})
+            return self.reply(200, {"ok": True, "version": "0.12.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
@@ -1027,25 +754,6 @@ class Handler(BaseHTTPRequestHandler):
                     ],
                     "prefs": preferences(),
                 },
-            )
-        if path == "/api/jobs":
-            with conn() as c:
-                rows = execute(
-                    c,
-                    "SELECT id,status,detail FROM jobs WHERE status<>'retired' ORDER BY created DESC LIMIT 10",
-                ).fetchall()
-            return self.reply(200, [dict(r) for r in rows])
-        if path.startswith("/api/jobs/"):
-            with conn() as c:
-                r = execute(
-                    c,
-                    "SELECT id,status,detail FROM jobs WHERE id=?",
-                    (path.split("/")[-1],),
-                ).fetchone()
-            return (
-                self.reply(200, dict(r))
-                if r
-                else self.reply(404, {"error": "Задание не найдено."})
             )
         if path.startswith("/cover/"):
             with conn() as c:
@@ -1166,7 +874,6 @@ if __name__ == "__main__":
         },
     )
     threading.Thread(target=receive, daemon=True).start()
-    threading.Thread(target=worker, daemon=True).start()
     ThreadingHTTPServer(
         ("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler
     ).serve_forever()

@@ -84,69 +84,16 @@ with sync_playwright() as p:
     print(page.evaluate("[graph.filters.length,sound().bands,graph.ctx.state]"))
     page.click("#studio button")
     page.click("nav [data-page=create]")
-    page.click("#yt-import summary")
-    page.fill("#yt-input", "https://youtu.be/abcdefghijk")
-    page.click("#yt-form button")
-    page.click("#yt-results [data-grab]")
-    assert page.locator("#accept input[required]").count() == 1
-    assert "YouTube" in page.inner_text("#studio")
+    assert page.locator("#yt-import, #catalog-form, #artist-url").count() == 0
+    page.click("nav [data-page=search]")
+    page.fill("#search-input", "Second")
+    assert page.inner_text("#search-results .track-open strong") == "Second"
+    page.click("nav [data-page=library]")
+    page.click("[data-localalbum]")
+    assert "Second" in page.inner_text("#studio")
     page.click("#studio button")
-    page.click("#yt-import summary")
-    page.route(
-        "**/api/catalog",
-        lambda r: r.fulfill(
-            json={
-                "tracks": [
-                    {
-                        "artist": "Маяк",
-                        "title": "Песня",
-                        "key": "demo",
-                        "download": True,
-                        "source": "Audius",
-                        "page": "https://audius.co/",
-                    }
-                ],
-                "albums": [
-                    {
-                        "title": "Альбом",
-                        "artist": "Маяк",
-                        "key": "b",
-                        "source": "Apple Music",
-                    }
-                ],
-                "failed": [],
-            }
-        ),
-    )
-    page.route(
-        "**/api/album",
-        lambda r: r.fulfill(
-            json={
-                "count": 1,
-                "tracks": [
-                    {
-                        "artist": "Маяк",
-                        "title": "Трек",
-                        "download": False,
-                        "source": "Apple Music",
-                        "page": "https://music.apple.com/",
-                    }
-                ],
-                "download": False,
-            }
-        ),
-    )
-    page.fill("#query", "Маяк")
-    page.click("#catalog-form button")
-    page.click("#catalog-results [data-grab]")
-    assert page.locator("#accept input[required]").count() == 1
-    page.click("#studio button")
-    page.click("[data-cat=albums]")
-    page.click("[data-release]")
-    page.wait_for_selector("#studio [data-find]")
-    assert page.locator("#all-songs").count() == 0
-    page.click("#studio button")
-    page.click(".catalog-actions button:last-child")
+    page.click("nav [data-page=create]")
+    page.click("#make-playlist")
     page.fill("#listname", "Test")
     page.check("#studio input[type=checkbox]")
     page.click("#commit")
@@ -244,7 +191,7 @@ with sync_playwright() as p:
     assert page.is_visible("#library-view .pod-focus")
     page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=create]")
-    assert page.is_visible("#query")
+    assert page.is_visible("#make-playlist")
     page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=settings]")
     page.click("[data-theme-id=arcade]")
