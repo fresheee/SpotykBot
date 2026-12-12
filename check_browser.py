@@ -85,6 +85,15 @@ with sync_playwright() as p:
     page.click("#issue-code button")
     secret = page.input_value("#issued input")
     assert len(secret) == 24
+    for i in range(2, 5):
+        page.wait_for_selector(f"#account-count:text('{i} из 5')")
+        page.fill("#guest-name", f"Guest {i}")
+        page.click("#issue-code button")
+    page.wait_for_selector("#account-count:text('5 из 5')")
+    assert page.is_hidden("#issue-code")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("[data-revoke]").last.click()
+    page.wait_for_selector("#issue-code")
     page.click("#studio button")
     page.click("nav [data-page=create]")
     assert page.locator("#yt-import, #catalog-form, #artist-url").count() == 0

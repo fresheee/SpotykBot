@@ -198,7 +198,7 @@ function settings(){
  <button id="logout">Выйти</button>
  ${owner?`<p><a href="/api/backup" download>Скачать копию моей медиатеки</a></p>
  <label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>`:''}
- <p>Spotyk 0.16.0 · Тема сохраняется на этом устройстве.</p>`)
+ <p>Spotyk 0.17.0 · Тема сохраняется на этом устройстве.</p>`)
  if(owner)$('#manage-codes').onclick=manageCodes
  else $('#pair').onclick=async()=>{
   const target=$('#pair-command')
@@ -217,11 +217,14 @@ function settings(){
 }
 async function manageCodes(){
  panel('Личные коды',`<p>Для каждого человека создай отдельный код. Один код открывает одну и ту же библиотеку на всех устройствах.</p>
- <form id="issue-code"><input id="guest-name" placeholder="Имя" maxlength="48" required><button class="primary">Создать код</button></form>
+ <p id="account-count" role="status"></p><form id="issue-code" hidden><input id="guest-name" placeholder="Имя" maxlength="48" required><button class="primary">Создать код</button></form>
  <div id="issued" role="status"></div><div id="profiles"></div>`)
- const issued=$('#issued'), profiles=$('#profiles')
+ const issued=$('#issued'), profiles=$('#profiles'), invite=$('#issue-code'), count=$('#account-count')
  async function refresh(){
   const rows=await api('/api/profiles')
+  const used=rows.length+1
+  invite.hidden=used>=5
+  count.textContent='Аккаунты · '+used+' из 5, включая владельца.'+(invite.hidden?' Чтобы освободить место, отзови один из кодов.':'')
   profiles.innerHTML=rows.map(r=>`<div class="album-song"><b>${esc(r.name)}</b><button data-revoke="${esc(r.id)}">Отозвать</button></div>`).join('')
  }
  profiles.onclick=async e=>{
@@ -229,7 +232,7 @@ async function manageCodes(){
   if(!id||!confirm('Закрыть доступ по коду на всех устройствах? Повторно войти по нему будет нельзя.'))return
   try{await api('/api/revoke',{id});issued.replaceChildren();await refresh()}catch(err){alert(err.message)}
  }
- $('#issue-code').onsubmit=async e=>{
+ invite.onsubmit=async e=>{
   e.preventDefault()
   const form=e.target, button=form.querySelector('button')
   button.disabled=true

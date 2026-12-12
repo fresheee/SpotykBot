@@ -138,7 +138,7 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.16.0"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.17.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
@@ -179,6 +179,9 @@ class Tests(unittest.TestCase):
         code = post("profiles", owner, name="A").json()["code"]
         a = login(code)
         b = login(post("profiles", owner, name="B").json()["code"])
+        for name in ("C", "D"):
+            self.assertEqual(post("profiles", owner, name=name).status_code, 200)
+        self.assertEqual(post("profiles", owner, name="E").status_code, 422)
         self.assertEqual(library(a)["tracks"], [])
         tid = library(owner)["tracks"][0]["id"]
         for path in ("../audio/" + tid, "../cover/" + tid, "backup", "profiles"):
@@ -209,6 +212,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(post("revoke", owner, id=aid).status_code, 200)
         self.assertEqual(requests.get(base + "library", headers=a).status_code, 401)
         self.assertIsNone(s.profile_for_code(code))
+        self.assertEqual(post("profiles", owner, name="E").status_code, 200)
 
     def test_personal_telegram_upload(self):
         person = s.profile_for_code(s.create_profile("test"))

@@ -159,11 +159,22 @@ def normalize(x):
     return x.strip().lower()
 
 
+ACCOUNT_LIMIT = 5  # Includes the owner.
+
+
 def create_profile(name):
     if not isinstance(name, str) or not name.strip() or len(name) > 48:
         raise ValueError()
     code = secrets.token_hex(12)
     with conn() as c:
+        # Serialize the count and insert across simultaneous invitations.
+        if DATABASE:
+            execute(c, "SELECT id FROM profiles WHERE id='owner' FOR UPDATE")
+        else:
+            execute(c, "BEGIN IMMEDIATE")
+        count = execute(c, "SELECT COUNT(*) AS n FROM profiles WHERE digest IS NOT NULL").fetchone()["n"]
+        if count + 1 >= ACCOUNT_LIMIT:
+            return None
         execute(c, "INSERT INTO profiles VALUES(?,?,?)", (
             secrets.token_hex(16), name.strip(), hashlib.sha256(code.encode()).hexdigest()
         ))
@@ -764,7 +775,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/pair" and self.profile != "owner":
                 return self.reply(200, {"command": issue_pairing(self.profile)})
             if self.path == "/api/profiles":
-                return self.reply(200, {"code": create_profile(d.get("name"))})
+                code = create_profile(d.get("name"))
+                if not code:
+                    return self.reply(422, {"error": "Все места заняты. Отзови один из личных кодов."})
+                return self.reply(200, {"code": code})
             if self.path == "/api/revoke":
                 with conn() as c:
                     execute(c, "UPDATE profiles SET digest=NULL WHERE id=? AND id<>'owner'", (d.get("id"),))
@@ -857,7 +871,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.16.0"})
+            return self.reply(200, {"ok": True, "version": "0.17.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
