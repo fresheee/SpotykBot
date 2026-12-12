@@ -141,6 +141,7 @@ new MutationObserver(()=>$('#now-error').textContent=$('#audio-error').textConte
 for(const event of ['timeupdate','play','pause','durationchange','emptied','ended'])audio.addEventListener(event,updateProgress)
 function menu(){
  panel('Воспроизведение',
+ '<div class="album-song"><b>'+esc(activeTrack.title)+'</b>'+savedButton(activeTrack)+'</div>'+
  '<button id="mix">Перемешать · '+(original?'вкл':'выкл')+'</button>'+
  '<button id="loop">Повтор · '+['выкл','всё','трек'][repeat]+'</button>'+
  '<button onclick="settings()">Звук</button><button id="stop">Остановить</button><h3>Очередь</h3>'+
@@ -223,7 +224,7 @@ audio.addEventListener('play',applySound)
 function settings(){
  const s=sound()
  const slider=(key,label,min,max,val)=>`<label>${label} <output>${val}</output><input type="range" min="${min}" max="${max}" data-key="${key}" value="${val}"></label>`
- panel('Настройки',`${themes.picker()}<p>Spotyk 0.12.1 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
+ panel('Настройки',`${themes.picker()}<p>Spotyk 0.13.0 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
  <label><input id="discover" type="checkbox" ${state.options.discover?'checked':''}> Открывать новое в медиатеке</label><p>Если выключено, на главной будут только выбранные артисты.</p>
  <h3>Звук</h3><label><input type="checkbox" id="enabled" ${s.enabled?'checked':''}> Обработка звука и эквалайзер</label>
  <p>На iPhone обработка может прерываться при блокировке. Для стандартного плеера отключи её и перезапусти приложение.</p>

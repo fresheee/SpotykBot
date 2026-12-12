@@ -7,6 +7,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -15,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
+import soundcloud_import as sc
 
 TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER = int(os.getenv("OWNER_ID", "0"))
@@ -405,6 +407,50 @@ def import_list(m, text):
     )
 
 
+IMPORT_LOCK = threading.Lock()
+
+
+def add_soundcloud(key, authorized):
+    if authorized is not True:
+        raise sc.Issue("Подтверди разрешение на скачивание.")
+    if not CHANNEL or not TOKEN:
+        raise sc.Issue("Telegram-канал ещё не подключён.")
+    row = sc.selected(key)
+    if not IMPORT_LOCK.acquire(blocking=False):
+        raise sc.Issue("Уже загружается трек. Дождись завершения.")
+    try:
+        with conn() as c:
+            existing = execute(
+                c, "SELECT id FROM tracks WHERE source_page=?", (row["page"],)
+            ).fetchone()
+            if existing:
+                execute(c, "UPDATE tracks SET hidden=0 WHERE id=?", (existing["id"],))
+                return existing["id"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = sc.download(row, folder)
+            with path.open("rb") as audio:
+                try:
+                    posted = tg(
+                        "sendAudio",
+                        {"chat_id": CHANNEL, "performer": row["artist"], "title": row["title"]},
+                        files={"audio": ("track.mp3", audio, "audio/mpeg")},
+                        timeout=75,
+                    )
+                except RuntimeError as err:
+                    raise sc.Issue("Telegram не принял трек. Проверь права бота в канале.") from err
+        register_audio(posted, row["album"], follow=False)
+        tid = hashlib.sha256(posted["audio"]["file_unique_id"].encode()).hexdigest()[:32]
+        with conn() as c:
+            execute(
+                c,
+                "UPDATE tracks SET art_url=?,source_page=?,position_no=?,release_key=? WHERE id=?",
+                (row["art"], row["page"], row["position"], row["release"], tid),
+            )
+        return tid
+    finally:
+        IMPORT_LOCK.release()
+
+
 def handle_update(upd):
     m = upd.get("channel_post")
     if m:
@@ -628,6 +674,20 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if not self.authed():
                 return self.reply(401, {"error": "Нужна авторизация Telegram."})
+            if self.path in ("/api/sc/search", "/api/sc/add"):
+                try:
+                    if self.path == "/api/sc/search":
+                        result = {"tracks": sc.lookup(d.get("query"))}
+                    else:
+                        result = {"id": add_soundcloud(d.get("key"), d.get("authorized"))}
+                except sc.Issue as err:
+                    return self.reply(400, {"error": str(err)})
+                except subprocess.TimeoutExpired:
+                    return self.reply(504, {"error": "Загрузка заняла слишком долго. Попробуй другую запись."})
+                except Exception as err:
+                    logging.warning("SoundCloud %s: %s", self.path, type(err).__name__)
+                    return self.reply(502, {"error": "SoundCloud недоступен или ограничил доступ к записи."})
+                return self.reply(200, result)
             if self.path == "/api/restore":
                 try:
                     restore(d)
@@ -679,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.12.1"})
+            return self.reply(200, {"ok": True, "version": "0.13.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),

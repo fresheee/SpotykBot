@@ -93,6 +93,20 @@ with sync_playwright() as p:
     assert "Second" in page.inner_text("#studio")
     page.click("#studio button")
     page.click("nav [data-page=create]")
+    page.route("**/api/sc/search", lambda r: r.fulfill(json={"tracks": [{
+        "title":"Test song", "artist":"Test", "seconds":120, "art":"",
+        "key":"choice", "page":"https://soundcloud.com/test/song", "reason":""
+    }]}))
+    page.route("**/api/sc/add", lambda r: r.fulfill(json={"id":"test"}))
+    page.fill("#sc-query", "Test song")
+    page.click("#sc-form button")
+    page.click(".sc-add")
+    assert "разрешение" in page.inner_text("#sc-progress")
+    page.check("#sc-rights input")
+    with page.expect_request("**/api/sc/add") as request:
+        page.click(".sc-add")
+    assert request.value.post_data_json == {"key":"choice","authorized":True}
+    page.wait_for_selector("#sc-progress:text('в медиатеке')")
     page.click("#make-playlist")
     page.fill("#listname", "Test")
     page.check("#studio input[type=checkbox]")
@@ -115,9 +129,13 @@ with sync_playwright() as p:
     assert high > low * 2 and low > 0
     page.click("#toggle")
     assert page.evaluate("audio.paused")
-    for width, height in [(320, 568), (390, 844), (430, 932)]:
+    for width, height in [(320, 568), (390, 844), (844, 390), (430, 932)]:
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(270)
+        cover = page.locator(".artbox").bounding_box()
+        assert abs(cover["height"] - cover["width"]) < 1
+        toggle = page.locator("#toggle").bounding_box()
+        assert abs(toggle["height"] - toggle["width"]) < 1
         assert page.evaluate(
             "document.querySelector('.deck').scrollHeight<=document.querySelector('.deck').clientHeight+1"
         )
@@ -205,5 +223,13 @@ with sync_playwright() as p:
     page.evaluate("state.options.theme = 'removed'; render()")
     assert page.get_attribute("body", "data-theme") == "green"
     assert page.is_visible("#home-view .avatar")
+    page.click("nav [data-page=create]")
+    assert page.locator("#queue-list .saved-track").count() == 2
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#queue-list .saved-track").first.click()
+    page.wait_for_function("state.tracks.length===1")
+    page.evaluate("write")
+    page.reload()
+    page.wait_for_function("authenticated && state.tracks.length===1")
     assert not errors, errors
     b.close()
