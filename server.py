@@ -87,6 +87,8 @@ def execute(c, sql, params=()):
 def init():
     with conn() as c:
         schema = """CREATE TABLE IF NOT EXISTS tracks(id TEXT PRIMARY KEY, unique_id TEXT UNIQUE, file_id TEXT, title TEXT, artist TEXT, album TEXT, size INTEGER, message_id INTEGER, hidden INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,url TEXT,status TEXT,detail TEXT,follow INTEGER,created INTEGER); CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);
+        CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY, name TEXT NOT NULL, digest TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS library(profile TEXT, track TEXT, saved BIGINT, PRIMARY KEY(profile,track));
         CREATE TABLE IF NOT EXISTS updates(id BIGINT PRIMARY KEY, payload TEXT);
         CREATE TABLE IF NOT EXISTS uploads(digest TEXT PRIMARY KEY, track TEXT);"""
         for sql in schema.split(";"):
@@ -110,8 +112,11 @@ def init():
             ]:
                 execute(c, "ALTER TABLE tracks ADD COLUMN " + field)
         if DATABASE:
-            for table in ("tracks", "jobs", "settings", "updates", "uploads"):
+            for table in ("tracks", "jobs", "settings", "updates", "uploads", "profiles", "library"):
                 execute(c, "ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY")
+        # Only the original library is migrated. Never re-add deleted songs on startup.
+        if execute(c, "INSERT INTO profiles VALUES('owner','Владелец',NULL) ON CONFLICT DO NOTHING").rowcount:
+            execute(c, "INSERT INTO library SELECT 'owner',id,added FROM tracks WHERE hidden=0")
         # Keep history for existing installations without restarting retired imports.
         execute(
             c,
@@ -154,22 +159,55 @@ def normalize(x):
     return x.strip().lower()
 
 
-def preferences():
+def create_profile(name):
+    if not isinstance(name, str) or not name.strip() or len(name) > 48:
+        raise ValueError()
+    code = secrets.token_hex(12)
     with conn() as c:
-        r = execute(c, "SELECT v FROM settings WHERE k='prefs'").fetchone()
-    return (
-        json.loads(r["v"])
-        if r
-        else {"follow": [], "custom": [], "likes": [], "opens": {}, "artistOpens": {}}
-    )
+        execute(c, "INSERT INTO profiles VALUES(?,?,?)", (
+            secrets.token_hex(16), name.strip(), hashlib.sha256(code.encode()).hexdigest()
+        ))
+    return code
 
 
-def save_preferences(p):
+def profile_for_code(code):
+    if redeem(code):
+        return "owner"
+    if not OWNER or not TOKEN or not isinstance(code, str):
+        return None
+    with conn() as c:
+        row = execute(c, "SELECT id FROM profiles WHERE digest=?",
+                      (hashlib.sha256(code.strip().lower().encode()).hexdigest(),)).fetchone()
+    return row["id"] if row else None
+
+
+def attach(c, profile, tid, saved=None):
+    execute(c, "INSERT INTO library VALUES(?,?,?) ON CONFLICT DO NOTHING",
+            (profile, tid, saved or time.time_ns()))
+    if profile == "owner":
+        execute(c, "UPDATE tracks SET hidden=0 WHERE id=?", (tid,))
+
+
+def pref_key(profile):
+    return "prefs" if profile == "owner" else "prefs:" + profile
+
+
+def preferences(profile="owner"):
+    with conn() as c:
+        r = execute(c, "SELECT v FROM settings WHERE k=?", (pref_key(profile),)).fetchone()
+    stored = json.loads(r["v"]) if r else {}
+    options = stored.get("options", {})
+    for field in ("theme", "sound", "discover"):
+        options.pop(field, None)
+    return {"options": options, "likes": stored.get("likes", []), "opens": stored.get("opens", {})}
+
+
+def save_preferences(p, profile="owner"):
     with conn() as c:
         execute(
             c,
-            "INSERT INTO settings VALUES('prefs',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-            (json.dumps(p, ensure_ascii=False),),
+            "INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+            (pref_key(profile), json.dumps(p, ensure_ascii=False)),
         )
 
 
@@ -208,6 +246,8 @@ def restore(data):
                 + ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 tuple(row.get(k) for k in fields.split(",")),
             )
+            if not row.get("hidden"):
+                attach(c, "owner", row["id"], row.get("added"))
         if data["prefs"]:
             execute(
                 c,
@@ -216,7 +256,7 @@ def restore(data):
             )
 
 
-def register_audio(msg, album="", follow=True):
+def register_audio(msg, album="", profile="owner"):
     a = msg.get("audio") or {}
     size = int(a.get("file_size") or 0)
     if not a.get("file_id") or not 0 < size <= MAX:
@@ -229,7 +269,7 @@ def register_audio(msg, album="", follow=True):
         with conn() as c:
             cur = execute(
                 c,
-                "INSERT INTO tracks(id,unique_id,file_id,title,artist,album,size,message_id) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(unique_id) DO NOTHING",
+                "INSERT INTO tracks(id,unique_id,file_id,title,artist,album,size,message_id,hidden) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(unique_id) DO NOTHING",
                 (
                     tid,
                     uid,
@@ -252,21 +292,7 @@ def register_audio(msg, album="", follow=True):
                     tid,
                 ),
             )
-            execute(
-                c,
-                "UPDATE tracks SET hidden=0, album=CASE WHEN ?<>'' THEN ? ELSE album END WHERE id=?",
-                (album[:200], album[:200], tid),
-            )
-        if follow and artist != "Неизвестный артист":
-            p = preferences()
-            aid = normalize(artist)
-            if aid not in p["follow"]:
-                p["follow"].append(aid)
-            if not any(x["id"] == aid for x in p["custom"]):
-                p["custom"].append(
-                    {"id": aid, "name": artist, "url": "", "genre": "Исполнитель"}
-                )
-            save_preferences(p)
+            attach(c, profile, tid)
     return bool(cur.rowcount)
 
 
@@ -410,7 +436,7 @@ def import_list(m, text):
 IMPORT_LOCK = threading.Lock()
 
 
-def add_soundcloud(key, authorized):
+def add_soundcloud(key, authorized, profile="owner"):
     if authorized is not True:
         raise sc.Issue("Подтверди разрешение на скачивание.")
     if not CHANNEL or not TOKEN:
@@ -424,7 +450,7 @@ def add_soundcloud(key, authorized):
                 c, "SELECT id FROM tracks WHERE source_page=?", (row["page"],)
             ).fetchone()
             if existing:
-                execute(c, "UPDATE tracks SET hidden=0 WHERE id=?", (existing["id"],))
+                attach(c, profile, existing["id"])
                 return existing["id"]
         with tempfile.TemporaryDirectory() as folder:
             path = sc.download(row, folder)
@@ -438,7 +464,7 @@ def add_soundcloud(key, authorized):
                     )
                 except RuntimeError as err:
                     raise sc.Issue("Telegram не принял трек. Проверь права бота в канале.") from err
-        register_audio(posted, row["album"], follow=False)
+        register_audio(posted, row["album"], profile)
         tid = hashlib.sha256(posted["audio"]["file_unique_id"].encode()).hexdigest()[:32]
         with conn() as c:
             execute(
@@ -451,12 +477,87 @@ def add_soundcloud(key, authorized):
         IMPORT_LOCK.release()
 
 
+pair_codes = {}
+
+
+def issue_pairing(profile):
+    with LOGIN_LOCK:
+        now = time.monotonic()
+        for key, (target, expires) in list(pair_codes.items()):
+            if target == profile or expires <= now:
+                del pair_codes[key]
+        key = secrets.token_hex(10)
+        pair_codes[key] = (profile, now + 300)
+    return "/link " + key
+
+
+def guest_message(uid, text, msg):
+    account = "telegram:" + str(uid)
+    if text.startswith("/link "):
+        with LOGIN_LOCK:
+            pair = pair_codes.pop(text[6:].strip(), None)
+        if not pair or pair[1] <= time.monotonic():
+            return say(uid, "Команда недействительна. Создай новую в настройках Spotyk.")
+        with conn() as c:
+            execute(c, "INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                    (account, pair[0]))
+    elif text == "/unlink":
+        with conn() as c:
+            execute(c, "DELETE FROM settings WHERE k=?", (account,))
+        return say(uid, "Привязка отключена.")
+    with conn() as c:
+        row = execute(c, "SELECT id FROM profiles JOIN settings ON profiles.id=settings.v "
+                         "WHERE settings.k=? AND profiles.digest IS NOT NULL", (account,)).fetchone()
+    if not row:
+        if text == "/start" or text.startswith("/link ") or msg.get("audio"):
+            say(uid, "Войди по личному коду в Spotyk и нажми «Привязать Telegram» в настройках.")
+        return
+    if msg.get("audio"):
+        return upload_audio(msg, uid, row["id"])
+    say(uid, "Telegram привязан. Отправь аудиофайл до 20 МБ. Для отключения отправь /unlink.")
+
+
+def upload_audio(m, uid, profile):
+    if not CHANNEL:
+        say(uid, "Сначала настрой CHANNEL_ID.")
+        return
+    try:
+        a = m["audio"]
+        with conn() as c:
+            known = execute(
+                c, "SELECT id FROM tracks WHERE unique_id=?", (a["file_unique_id"],)
+            ).fetchone()
+        if known:
+            register_audio(m, profile=profile)
+            return say(uid, "Трек в твоей медиатеке.")
+        if not 0 < int(a.get("file_size", 0)) <= MAX:
+            raise ValueError("Файл должен быть до 20 МБ.")
+        posted = tg(
+            "sendAudio",
+            {
+                "chat_id": CHANNEL,
+                "audio": a["file_id"],
+                "title": a.get("title") or Path(a.get("file_name", "Аудио")).stem,
+                "performer": a.get("performer") or "Неизвестный артист",
+            },
+        )
+        register_audio(posted, profile=profile)
+        say(uid, "Трек добавлен в облачную медиатеку.")
+    except Exception:
+        say(uid, "Не удалось добавить файл. Проверь размер и права бота в канале.")
+
+
 def handle_update(upd):
     m = upd.get("channel_post")
     if m:
         if m["chat"]["id"] == CHANNEL and m.get("audio"):
             try:
-                register_audio(m, follow=False)
+                # A bot-posted file is assigned by the initiating upload.
+                with conn() as c:
+                    known = execute(c, "SELECT 1 FROM tracks WHERE unique_id=?",
+                                    (m["audio"]["file_unique_id"],)).fetchone()
+                if not known:
+                    register_audio(m)
             except ValueError:
                 pass
         return
@@ -470,7 +571,7 @@ def handle_update(upd):
         say(chat["id"], f"Твой Telegram ID: {uid}")
         return
     if uid != OWNER:
-        return
+        return guest_message(uid, text, m)
     if text == "/login":
         say(uid, "Код входа в Spotyk на 5 минут. Никому его не передавай.")
         say(uid, issue_code())
@@ -495,33 +596,7 @@ def handle_update(upd):
     if origin.get("type") == "channel":
         say(uid, "ID канала: " + str(origin["chat"]["id"]))
     if m.get("audio"):
-        if not CHANNEL:
-            say(uid, "Сначала настрой CHANNEL_ID.")
-            return
-        try:
-            a = m["audio"]
-            with conn() as c:
-                known = execute(
-                    c, "SELECT id FROM tracks WHERE unique_id=?", (a["file_unique_id"],)
-                ).fetchone()
-            if known:
-                register_audio(m)
-                return say(uid, "Трек уже есть в канале.")
-            if not 0 < int(a.get("file_size", 0)) <= MAX:
-                raise ValueError("Файл должен быть до 20 МБ.")
-            posted = tg(
-                "sendAudio",
-                {
-                    "chat_id": CHANNEL,
-                    "audio": a["file_id"],
-                    "title": a.get("title") or Path(a.get("file_name", "Аудио")).stem,
-                    "performer": a.get("performer") or "Неизвестный артист",
-                },
-            )
-            register_audio(posted)
-            say(uid, "Трек добавлен в облачную медиатеку.")
-        except Exception:
-            say(uid, "Не удалось добавить файл. Проверь размер и права бота в канале.")
+        upload_audio(m, uid, "owner")
     elif (
         m.get("photo")
         or text == "/clear"
@@ -555,8 +630,8 @@ def validate_init(raw, now=None):
         return False
 
 
-def make_session():
-    value = str(int(time.time()) + 86400) + "." + secrets.token_hex(16)
+def make_session(profile="owner"):
+    value = str(int(time.time()) + 86400) + "." + secrets.token_hex(16) + "." + profile
     return (
         value
         + "."
@@ -617,9 +692,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def authed(self):
         try:
-            return session_ok(
-                SimpleCookie(self.headers.get("Cookie", ""))["music_session"].value
-            )
+            value = SimpleCookie(self.headers.get("Cookie", ""))["music_session"].value
+            if not session_ok(value):
+                return False
+            parts = value.split(".")
+            self.profile = parts[2] if len(parts) == 4 else "owner"
+            if self.profile == "owner":
+                return True
+            with conn() as c:
+                return bool(execute(c, "SELECT id FROM profiles WHERE id=? AND digest IS NOT NULL",
+                                    (self.profile,)).fetchone())
         except Exception:
             return False
 
@@ -654,11 +736,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True})
             d = self.body()
             if self.path == "/api/auth":
-                if not (
-                    redeem(d.get("code", "")) or validate_init(d.get("initData", ""))
-                ):
+                profile = profile_for_code(d.get("code", ""))
+                if not profile and validate_init(d.get("initData", "")):
+                    profile = "owner"
+                if not profile:
                     return self.reply(
-                        403, {"error": "Запроси новый код командой /login у бота."}
+                        403, {"error": "Код неверный или срок его действия истёк."}
                     )
                 return self.reply(
                     200,
@@ -667,19 +750,33 @@ class Handler(BaseHTTPRequestHandler):
                         (
                             "Set-Cookie",
                             "music_session="
-                            + make_session()
+                            + make_session(profile)
                             + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=86400",
                         )
                     ],
                 )
             if not self.authed():
                 return self.reply(401, {"error": "Нужна авторизация Telegram."})
+            if self.path == "/api/logout":
+                return self.reply(200, {}, [("Set-Cookie", "music_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0")])
+            if d.get("profile", self.profile) != self.profile:
+                return self.reply(409, {"error": "Профиль сменился. Обнови страницу."})
+            if self.path in ("/api/profiles", "/api/revoke", "/api/restore") and self.profile != "owner":
+                return self.reply(403, {})
+            if self.path == "/api/pair" and self.profile != "owner":
+                return self.reply(200, {"command": issue_pairing(self.profile)})
+            if self.path == "/api/profiles":
+                return self.reply(200, {"code": create_profile(d.get("name"))})
+            if self.path == "/api/revoke":
+                with conn() as c:
+                    execute(c, "UPDATE profiles SET digest=NULL WHERE id=? AND id<>'owner'", (d.get("id"),))
+                return self.reply(200, {})
             if self.path in ("/api/sc/search", "/api/sc/add"):
                 try:
                     if self.path == "/api/sc/search":
                         result = {"tracks": sc.lookup(d.get("query"))}
                     else:
-                        result = {"id": add_soundcloud(d.get("key"), d.get("authorized"))}
+                        result = {"id": add_soundcloud(d.get("key"), d.get("authorized"), self.profile)}
                 except sc.Issue as err:
                     return self.reply(400, {"error": str(err)})
                 except subprocess.TimeoutExpired:
@@ -703,27 +800,26 @@ class Handler(BaseHTTPRequestHandler):
                 p = {
                     k: d.get(k, v)
                     for k, v in {
-                        "follow": [],
-                        "custom": [],
                         "likes": [],
                         "opens": {},
-                        "artistOpens": {},
                         "options": {},
                     }.items()
                 }
-                if any(
-                    not isinstance(p[k], list) for k in ("follow", "custom", "likes")
-                ) or any(
+                if not isinstance(p["likes"], list) or any(
                     not isinstance(p[k], dict)
-                    for k in ("opens", "artistOpens", "options")
+                    for k in ("opens", "options")
                 ):
                     raise ValueError("Некорректные настройки.")
                 with LOCK:
-                    save_preferences(p)
+                    for field in ("theme", "sound", "discover"):
+                        p["options"].pop(field, None)
+                    save_preferences(p, self.profile)
                 return self.reply(200, {"ok": True})
             if self.path == "/api/remove":
                 with conn() as c:
-                    execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (d.get("id"),))
+                    execute(c, "DELETE FROM library WHERE profile=? AND track=?", (self.profile, d.get("id")))
+                    if self.profile == "owner":
+                        execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (d.get("id"),))
                 return self.reply(200, {"ok": True})
             self.reply(404, {"error": "Не найдено"})
         except (ValueError, TypeError, AttributeError):
@@ -739,7 +835,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.13.0"})
+            return self.reply(200, {"ok": True, "version": "0.14.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
@@ -763,11 +859,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(b)
         if not self.authed():
             return self.reply(401, {"error": "Нужна авторизация Telegram."})
+        if path in ("/api/backup", "/api/profiles") and self.profile != "owner":
+            return self.reply(403, {})
+        if path == "/api/profiles":
+            with conn() as c:
+                rows = execute(c, "SELECT id,name FROM profiles WHERE digest IS NOT NULL ORDER BY name").fetchall()
+            return self.reply(200, [dict(r) for r in rows])
         if path == "/api/backup":
             with conn() as c:
                 rows = execute(
                     c,
-                    "SELECT * FROM tracks ORDER BY added DESC"
+                    "SELECT * FROM tracks WHERE id IN (SELECT track FROM library WHERE profile='owner') ORDER BY added DESC"
                     + ("" if DATABASE else ",rowid DESC"),
                 ).fetchall()
                 settings = execute(
@@ -788,8 +890,8 @@ class Handler(BaseHTTPRequestHandler):
             with conn() as c:
                 rows = execute(
                     c,
-                    "SELECT id,title,artist,album,duration,cover,digest,position_no,release_key,art_url,source_page FROM tracks WHERE hidden=0 ORDER BY added DESC"
-                    + ("" if DATABASE else ",rowid DESC"),
+                    "SELECT t.* FROM tracks t JOIN library l ON t.id=l.track WHERE l.profile=? ORDER BY l.saved DESC,t.id",
+                    (self.profile,),
                 ).fetchall()
             return self.reply(
                 200,
@@ -811,15 +913,16 @@ class Handler(BaseHTTPRequestHandler):
                         }
                         for r in rows
                     ],
-                    "prefs": preferences(),
+                    "prefs": preferences(self.profile),
+                    "profile": self.profile,
                 },
             )
         if path.startswith("/cover/"):
             with conn() as c:
                 r = execute(
                     c,
-                    "SELECT cover FROM tracks WHERE id=? AND hidden=0",
-                    (path.split("/")[-1],),
+                    "SELECT cover FROM tracks WHERE id=? AND id IN (SELECT track FROM library WHERE profile=?)",
+                    (path.split("/")[-1], self.profile),
                 ).fetchone()
             if not r or not r["cover"]:
                 return self.reply(404, {})
@@ -848,7 +951,7 @@ class Handler(BaseHTTPRequestHandler):
     def media(self, tid):
         with conn() as c:
             r = execute(
-                c, "SELECT file_id,size FROM tracks WHERE id=? AND hidden=0", (tid,)
+                c, "SELECT file_id,size FROM tracks WHERE id=? AND id IN (SELECT track FROM library WHERE profile=?)", (tid, self.profile)
             ).fetchone()
         if not r:
             return self.reply(404, {"error": "Трек не найден."})

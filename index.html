@@ -118,11 +118,9 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 </defs></svg>
 <main class="app" aria-label="Моя музыка"><div id="connection" role="status" style="padding:8px 16px;color:#a7a7a7;font-size:12px">Telegram · подключение…</div>
-<section class="view" id="home-view"><header class="top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><div class="horizontal chips" id="home-filters"><button class="chip selected" data-filter="all">Все</button><button class="chip" data-filter="music">Музыка</button><button class="chip" data-filter="podcasts">Подкасты</button><button class="chip" data-filter="books">Аудиокниги</button></div></header><div class="artist-bar"><button class="artist-add" data-page="artists"><svg fill="none" stroke="currentColor"><use href="#plus"/></svg>Добавить любимых артистов</button></div><div id="home-content"></div></section>
-<section class="view" id="artists-view" hidden><header class="top page-top"><button class="round back" data-page="home" aria-label="Назад">‹</button><h1 class="page-heading">Любимые артисты</h1></header><input class="field search-artist" id="artist-search" placeholder="Найти артиста" autocomplete="off"><div class="subnote">Выбирай исполнителей — только они попадут в твою ленту. Добавь артиста вручную или импортируй его музыку в Telegram.</div><div id="artist-list" class="artist-list"></div><div class="artist-panel"><h2 style="font-size:19px;margin-top:24px">Добавить другого артиста</h2><form id="artist-form"><label class="field-label" for="artist-name">Имя артиста</label><input id="artist-name" class="field" required maxlength="100" placeholder="Имя или псевдоним"><button class="add-button">Добавить артиста</button><p class="message" id="artist-message" role="status"></p></form></div></section>
-<section class="view" id="artist-view" hidden><div id="artist-detail"></div></section>
+<section class="view" id="home-view"><header class="top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Главная</h1></header><div id="home-content"></div></section>
 <section class="view" id="search-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Поиск</h1></header><div class="search-field"><svg fill="none" stroke="currentColor" stroke-width="2"><use href="#search"/></svg><input id="search-input" type="search" placeholder="Поиск в твоей коллекции" autocomplete="off"></div><div id="search-results"></div></section>
-<section class="view" id="library-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Моя медиатека</h1><button data-page="create" aria-label="Добавить трек">＋</button></header><div class="horizontal library-chips"><button class="chip selected" data-library="all">Все</button><button class="chip" data-library="tracks">Треки</button><button class="chip" data-library="albums">Альбомы</button><button class="chip" data-library="artists">Исполнители</button></div><div id="library-content"></div></section>
+<section class="view" id="library-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Моя медиатека</h1><button data-page="create" aria-label="Добавить трек">＋</button></header><div class="horizontal library-chips"><button class="chip selected" data-library="all">Все</button><button class="chip" data-library="tracks">Треки</button><button class="chip" data-library="albums">Альбомы</button><button class="chip" data-library="lists">Плейлисты</button></div><div id="library-content"></div></section>
 <section class="view track-view" id="liked-view" hidden><header class="track-header"><button class="round back" data-page="library" aria-label="Назад"><svg fill="none" stroke="currentColor"><use href="#back"/></svg></button><h1>Любимые треки</h1><button class="round play" id="liked-play" aria-label="Открыть первый трек"><svg><use href="#play"/></svg></button></header><div class="tracks" id="liked-content"></div></section>
 <section class="view" id="create-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Создать</h1></header><div class="create-content"><section class="sc-search">
  <h2>SoundCloud</h2>
@@ -135,7 +133,7 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
  <p id="sc-progress" role="status"></p>
  <div id="sc-results"></div>
 </section>
-<button id="make-playlist" class="add-button" onclick="playlist()">＋ Создать плейлист</button><div class="import-block"><div class="source-label">TELEGRAM · ОБЛАКО</div><h2>Музыка из чата</h2><p>Отправь аудиофайл до 20 МБ своему боту или добавь его в закрытый канал после подключения. Треки появятся здесь автоматически.</p><button class="secondary-btn" id="refresh">Обновить медиатеку</button></div><div class="import-block"><h2>Все треки</h2><div id="queue-list"></div></div></div></section><div class="player" id="player" hidden>
+<button id="make-playlist" class="add-button" onclick="playlist()">＋ Создать плейлист</button><div id="owner-upload" hidden class="import-block"><div class="source-label">TELEGRAM · ОБЛАКО</div><h2>Музыка из чата</h2><p>Отправь аудиофайл до 20 МБ своему боту или добавь его в закрытый канал после подключения. Треки появятся здесь автоматически.</p><button class="secondary-btn" id="refresh">Обновить медиатеку</button></div><div class="import-block"><h2>Все треки</h2><div id="queue-list"></div></div></div></section><div class="player" id="player" hidden>
  <div class="mini">
   <button id="expand-mini"><span class="recordArt" id="mini-cover"></span><span id="player-title"></span></button>
   <button id="mini-toggle"></button><button id="sc-next" aria-label="Следующий трек"></button>
@@ -169,48 +167,89 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 <button class="nav-btn" type="button" data-page="library"><svg class="outline-when-active" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#library"/></svg><svg class="filled" fill="none" stroke="currentColor" stroke-linecap="round"><use href="#library-fill"/></svg><span>Моя медиатека</span></button>
 <button class="nav-btn" type="button" data-page="create"><svg fill="none" stroke="currentColor" stroke-linecap="round"><use href="#plus"/></svg><span>Создать</span></button>
 </nav></main>
-<dialog class="sheet" id="login"><img width="74" style="border-radius:18px" src="/icon.png"><h1>Spotyk</h1><h2>Вход в медиатеку</h2><p>Отправь своему Telegram-боту <b>/login</b> и вставь одноразовый код. Он действует 5 минут.</p><form id="enter"><input id="code" placeholder="Код из Telegram" autocomplete="one-time-code" autocapitalize="none" required><button class="primary">Войти</button></form><p id="reason"></p></dialog>
+<dialog class="sheet" id="login"><img width="74" style="border-radius:18px" src="/icon.png"><h1>Spotyk</h1><h2>Вход в медиатеку</h2><p>Введи личный код библиотеки. Владелец может получить одноразовый код командой <b>/login</b> в Telegram.</p><form id="enter"><input id="code" type="password" placeholder="Личный код" autocomplete="one-time-code" autocapitalize="none" required><button class="primary">Войти</button></form><p id="reason"></p></dialog>
 <dialog class="sheet" id="studio"></dialog><script>
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=s=>String(s??'').trim().toLocaleLowerCase();
 const icon=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><use href="#${n}"/></svg>`;
-const presets=['FRIENDLY THUG 52 NGG','kizaru','Big Baby Tape','ICEGERGERT','Aarne','SaintPrince 52','ARUT','JABO'].map(name=>({id:norm(name),name,url:'',genre:'Хип-хоп'}));
-const initial=[];
-let state={options:{},custom:[],follow:[],tracks:[],likes:[],opens:{},artistOpens:{}};let persisted=false, authenticated=false, write=Promise.resolve(), revision=0;
-const prefs=()=>Object.fromEntries(['custom','follow','likes','opens','artistOpens','options'].map(k=>[k,state[k]]));
-async function api(path,body){const r=await fetch(path,{credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});let d;try{d=await r.json()}catch{throw Error('Сервер недоступен.')}if(!r.ok)throw Error(d.error||'Ошибка сервера');return d}
+let state={options:{},tracks:[],likes:[],opens:{}}
+let profile=null,persisted=false,authenticated=false,write=Promise.resolve(),revision=0
+const prefs=()=>({options:state.options,likes:state.likes,opens:state.opens})
+async function api(path,body){const r=await fetch(path,{credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(profile&&path!=='/api/restore'?{...body,profile}:body)})});if(authenticated&&profile&&[401,409].includes(r.status)){location.reload();throw Error('Сеанс завершён')}let d;try{d=await r.json()}catch{throw Error('Сервер недоступен.')}if(!r.ok)throw Error(d.error||'Ошибка сервера');return d}
 function save(){if(!authenticated)return;revision++;const snapshot=JSON.parse(JSON.stringify(prefs()));write=write.catch(()=>{}).then(()=>api('/api/preferences',snapshot)).then(()=>{persisted=true}).catch(()=>{persisted=false;$('#connection').textContent='Не удалось сохранить настройки. Проверь соединение.'});}
-async function sync(){if(!authenticated)return;await write;const rev=revision;const d=await api('/api/library');state.tracks=d.tracks;if(rev===revision)Object.assign(state,d.prefs);render();$('#connection').textContent='● Telegram · облачная медиатека';}
-const artists=()=>[...presets.filter(a=>!state.custom.some(c=>c.id===a.id)),...state.custom];const tracks=()=>[...state.tracks,...initial.filter(t=>!state.tracks.some(x=>x.id===t.id))];const byArtist=id=>artists().find(a=>a.id===id);const byTrack=id=>tracks().find(t=>t.id===id);const followed=()=>artists().filter(a=>state.follow.includes(a.id));const match=(t,id)=>t.artists.some(a=>norm(a)===id);const liked=()=>state.likes.map(byTrack).filter(Boolean);const initials=a=>a.name.split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase();
+async function sync(){
+ if(!authenticated)return
+ await write
+ const rev=revision,d=await api('/api/library')
+ if(profile&&profile!==d.profile){location.reload();return}
+ profile=d.profile
+ $('#owner-upload').hidden=profile!=='owner'
+ state.tracks=d.tracks
+ if(rev===revision){
+  state.options=d.prefs.options||{}
+  state.likes=d.prefs.likes||[]
+  state.opens=d.prefs.opens||{}
+ }
+ render()
+ $('#connection').textContent='● Telegram · облачная медиатека'
+}
+const tracks=()=>state.tracks
+const byTrack=id=>tracks().find(t=>t.id===id)
+const liked=()=>state.likes.map(byTrack).filter(Boolean)
 function act(name,id){return `data-action="${name}" data-id="${esc(id)}"`}
-function artistTile(a){return `<button class="artist-tile" ${act('artist',a.id)}><span class="artist-circle">${esc(initials(a))}</span><strong>${esc(a.name)}</strong><small>Исполнитель</small></button>`}
-function artistRow(a){const on=state.follow.includes(a.id);return `<div class="artist-row"><button class="artist-circle" ${act('artist',a.id)}>${esc(initials(a))}</button><div class="details"><strong>${esc(a.name)}</strong><small>${esc(a.genre||'Исполнитель')}</small></div><button class="toggle-artist ${on?'on':''}" ${act('follow',a.id)} aria-label="${on?'Убрать':'Добавить'} ${esc(a.name)}" aria-pressed="${on}">${on?'✓':icon('plus')}</button></div>`}
 function row(t){let on=state.likes.includes(t.id);return `<div class="track"><button class="track-open" ${act('track',t.id)}><span class="cover">${t.artwork?`<img src="${esc(t.artwork)}" alt="" loading="lazy">`:icon('music')}</span><span class="track-text"><strong>${esc(t.title)}</strong><small>${esc(t.artists.join(', '))} · ${'Telegram'+(t.album?' · '+esc(t.album):'')}</small></span></button><button class="track-action ${on?'on':''}" ${act('like',t.id)} aria-label="${on?'Убрать из':'Добавить в'} любимые" aria-pressed="${on}">${icon('heart')}</button>${savedButton(t)}</div>`}
 const section=(title,body,extra='')=>`<section class="section"><div class="section-title"><h2>${title}</h2>${extra}</div>${body}</section>`;
-let homeFilter='all',libraryFilter='all',selectedArtist=null,current='home';
-function renderHome(){const fs=followed();if(['podcasts','books'].includes(homeFilter)){$('#home-content').innerHTML='<p class="empty">Этот раздел пока пуст.</p>';return}if(!fs.length&&!state.options.discover){$('#home-content').innerHTML=`<div class="intro"><div class="eyebrow">ТВОЯ МУЗЫКА</div><h2>Главная — только для тебя</h2><p>Выбери любимых артистов. Здесь появятся их треки и персональная подборка, без случайных исполнителей.</p><button class="add-button" data-page="artists">Выбрать артистов</button></div>`;return}
-const pool=tracks().filter(t=>!(state.options.dislikes||[]).includes(t.id)&&(state.options.discover||fs.some(a=>match(t,a.id))));const score=t=>(state.likes.includes(t.id)?12:0)+(state.opens[t.id]||0)*3+Math.max(0,...fs.filter(a=>match(t,a.id)).map(a=>state.artistOpens[a.id]||0));const sorted=[...pool].sort((a,b)=>score(b)-score(a));$('#home-content').innerHTML=section('Твои артисты',`<div class="shelf">${fs.map(artistTile).join('')}</div>`,'<button data-page="artists">Изменить</button>')+section('Специально для тебя',`<p class="subnote">Подборка из добавленных треков: любимые артисты, лайки и прослушивания. </p>${sorted.length?sorted.slice(0,8).map(t=>row(t)).join(''):'<p class="empty">Пришли боту аудиофайл выбранного артиста.</p>'}`)+mixes(pool)+section('Из твоей коллекции',pool.length?pool.map(t=>row(t)).join(''):'<p class="empty">Здесь будут треки выбранных артистов.</p>')}
-function renderArtists(){const q=norm($('#artist-search').value);let all=artists().filter(a=>norm(a.name).includes(q));all.sort((a,b)=>Number(state.follow.includes(b.id))-Number(state.follow.includes(a.id)));$('#artist-list').innerHTML=all.length?all.map(artistRow).join(''):'<p class="muted">Не найден в локальном списке. Добавь вручную ниже.</p>'}
-function renderDetail(){const a=byArtist(selectedArtist);if(!a)return;const ts=tracks().filter(t=>match(t,a.id));const on=state.follow.includes(a.id);$('#artist-detail').innerHTML=`<div class="artist-head"><button class="round back" data-page="home" aria-label="Назад">‹</button><div class="artist-circle">${esc(initials(a))}</div><h1>${esc(a.name)}</h1><div class="actions"><button class="secondary-btn" ${act('follow',a.id)}>${on?'✓ В любимых':'＋ В любимые'}</button></div></div>${section('Треки',ts.length?ts.map(t=>row(t)).join(''):'<p class="empty">Пока нет сохранённых треков. Добавь музыку через «Создать» или отправь аудио боту.</p>')}`}
-function renderLibrary(){let out=libraryFilter==='all'?collections():'';if(libraryFilter!=='artists'&&libraryFilter!=='albums')out+=`<button class="library-row" data-page="liked"><span class="cover liked-cover">${icon('heart')}</span><span><strong>Любимые треки</strong><small>Плейлист · ${liked().length} треков</small></span></button>`;if(['all','albums'].includes(libraryFilter))out+=libraryAlbums()||(libraryFilter==='albums'?'<p class="empty">Альбомов пока нет.</p>':'');if(['all','tracks'].includes(libraryFilter))out+=section('Все треки',tracks().length?tracks().map(t=>row(t)).join(''):'<p class="empty">Отправь музыку боту.</p>');if(['all','artists'].includes(libraryFilter))out+=`<div class="artist-list">${followed().map(artistRow).join('')}</div>`;$('#library-content').innerHTML=out;$('#liked-content').innerHTML=liked().length?liked().map(t=>row(t)).join(''):'<p class="empty">Нажми сердечко рядом с треком, чтобы добавить его сюда.</p>';$('#liked-play').disabled=!liked().length}
-function renderSearch(){const q=norm($('#search-input').value);let a=artists().filter(a=>!q||norm(a.name).includes(q)),t=tracks().filter(t=>q&&norm(t.title+' '+t.artists.join(' ')).includes(q));$('#search-results').innerHTML=section('Исполнители',`<div class="artist-list">${a.length?a.map(artistRow).join(''):'<p class="muted">Не найдено.</p>'}</div>`)+(q?section('Треки',t.length?t.map(t=>row(t)).join(''):'<p class="empty">Нет в облачной медиатеке.</p>'):'')}
+let libraryFilter='all',current='home'
+function renderHome(){
+ const history=resolveIds(state.options.history||[])
+ const pool=tracks().filter(t=>!(state.options.dislikes||[]).includes(t.id))
+ $('#home-content').innerHTML=section('История прослушивания',
+  history.length?history.slice(0,8).map(t=>row(t)).join(''):'<p class="empty">Здесь появятся треки, которые ты слушал.</p>',
+  history.length>8?'<button onclick="showHistory()">Все</button>':'')+
+  (pool.length?mixes(pool):'<div class="intro"><button class="add-button" data-page="create">Добавить музыку</button></div>')
+}
+function renderLibrary(){
+ const all=libraryFilter==='all'
+ let out=''
+ if(all||libraryFilter==='lists')out+=collections()
+ if(all||libraryFilter==='tracks')out+=`<button class="library-row" data-page="liked"><span class="cover liked-cover">${icon('heart')}</span><span><strong>Любимые треки</strong><small>Плейлист · ${liked().length}</small></span></button>`
+ if(all||libraryFilter==='albums')out+=libraryAlbums()||(!all?'<p class="empty">Альбомов пока нет.</p>':'')
+ if(all||libraryFilter==='tracks')out+=section('Все треки',tracks().length?tracks().map(t=>row(t)).join(''):'<p class="empty">Добавь музыку через «Создать».</p>')
+ $('#library-content').innerHTML=out
+ $('#liked-content').innerHTML=liked().length?liked().map(t=>row(t)).join(''):'<p class="empty">Нажми сердечко рядом с треком, чтобы добавить его сюда.</p>'
+ $('#liked-play').disabled=!liked().length
+}
+function searchMatches(){
+ const q=norm($('#search-input').value)
+ return tracks().filter(t=>norm([t.title,...t.artists,t.album].join(' ')).includes(q))
+}
+function renderSearch(){
+ const list=searchMatches()
+ $('#search-results').innerHTML=section('В медиатеке',list.length?list.map(t=>row(t)).join(''):'<p class="empty">Нет подходящих треков.</p>')
+}
 function renderQueue(){$('#queue-list').innerHTML=state.tracks.length?state.tracks.map(t=>row(t)).join(''):'<p class="muted">Пока пусто.</p>'}
-function render(){if(activeTrack)ratings();renderHome();renderArtists();renderLibrary();renderSearch();renderQueue();showMatches();if(selectedArtist)renderDetail();themes.render()}
-const pages=['home','artists','artist','search','library','liked','create'];function showPage(p,hash=true){const feed=p==='feed';if(feed)p='home';if(!pages.includes(p)||p==='artist'&&!selectedArtist)p='home';current=feed?"feed":p;pages.forEach(x=>$('#'+x+'-view').hidden=x!==p);let active=['artist','artists'].includes(p)?'home':p==='liked'?'library':p;$$('.nav-btn').forEach(b=>b.dataset.page===active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(hash&&location.hash!=='#'+current)location.hash=current;render()}
+function render(){if(activeTrack)ratings();renderHome();renderLibrary();renderSearch();renderQueue();showMatches();themes.render()}
+const pages=['home','search','library','liked','create']
+function showPage(p,hash=true){if(!pages.includes(p))p='home';current=p;pages.forEach(x=>$('#'+x+'-view').hidden=x!==p);let active=p==='liked'?'library':p;$$('.nav-btn').forEach(b=>b.dataset.page===active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(hash&&location.hash!=='#'+current)location.hash=current;render()}
 let activeTrack=null, playbackQueue=[], generation=0;
-function availableQueue(){if(current==='liked')return liked();if(current==='artist')return tracks().filter(t=>match(t,selectedArtist));if(current==='home'||current==='feed')return tracks().filter(t=>!(state.options.dislikes||[]).includes(t.id)&&(state.options.discover||state.follow.some(id=>match(t,id))));if(current==='search'){const q=norm($('#search-input').value);return tracks().filter(t=>norm(t.title+' '+t.artists.join(' ')).includes(q))}return tracks()}
+function availableQueue(){
+ if(current==='liked')return liked()
+ if(current==='search')return searchMatches()
+ if(current==='home')return [...new Set([...resolveIds(state.options.history||[]),...tracks()])]
+ return tracks()
+}
 function nextTrack(){const i=playbackQueue.findIndex(t=>t.id===activeTrack?.id);return playbackQueue[i+1]||(repeat===1?playbackQueue[0]:null)}
-function playTrack(t,keep=false){if(!t||!authenticated)return;if(!keep){original=null;playbackQueue=availableQueue();if(!playbackQueue.some(x=>x.id===t.id))playbackQueue=[t]}activeTrack=t;refreshPlayer();const gen=++generation,a=$('#local-audio');a.pause();a.src='/audio/'+encodeURIComponent(t.id);updateProgress();$('#player').hidden=false;$('.app').classList.add('has-player','has-local');$('#sc-next').disabled=!nextTrack();$('#audio-error').textContent='';let counted=false;a.onplay=()=>{if(gen===generation&&!counted){counted=true;state.options.history=[t.id,...(state.options.history||[]).filter(x=>x!==t.id)].slice(0,100);state.opens[t.id]=(state.opens[t.id]||0)+1;t.artists.forEach(x=>{const id=norm(x);state.artistOpens[id]=(state.artistOpens[id]||0)+1});save();render()}};a.onended=()=>{if(repeat===2)return playTrack(t,true);if(gen===generation&&nextTrack())playTrack(nextTrack(),true)};a.onerror=()=>{if(gen===generation)$('#audio-error').textContent='Не удалось получить аудио из Telegram.'};if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artists.join(', '),album:t.album||''});navigator.mediaSession.setActionHandler('nexttrack',()=>{if(nextTrack())playTrack(nextTrack(),true)})}catch{}}a.play().catch(()=>{if(gen===generation)$('#audio-error').textContent='Нажми ▶ для воспроизведения.'})}
+function playTrack(t,keep=false){if(!t||!authenticated)return;if(!keep){original=null;playbackQueue=availableQueue();if(!playbackQueue.some(x=>x.id===t.id))playbackQueue=[t]}activeTrack=t;refreshPlayer();const gen=++generation,a=$('#local-audio');a.pause();a.src='/audio/'+encodeURIComponent(t.id);updateProgress();$('#player').hidden=false;$('.app').classList.add('has-player','has-local');$('#sc-next').disabled=!nextTrack();$('#audio-error').textContent='';let counted=false;a.onplay=()=>{if(gen===generation&&!counted){counted=true;state.options.history=[t.id,...(state.options.history||[]).filter(x=>x!==t.id)].slice(0,100);state.opens[t.id]=(state.opens[t.id]||0)+1;save();render()}};a.onended=()=>{if(repeat===2)return playTrack(t,true);if(gen===generation&&nextTrack())playTrack(nextTrack(),true)};a.onerror=()=>{if(gen===generation)$('#audio-error').textContent='Не удалось получить аудио из Telegram.'};if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artists.join(', '),album:t.album||''});navigator.mediaSession.setActionHandler('nexttrack',()=>{if(nextTrack())playTrack(nextTrack(),true)})}catch{}}a.play().catch(()=>{if(gen===generation)$('#audio-error').textContent='Нажми ▶ для воспроизведения.'})}
 $('#sc-next').onclick=()=>{if(nextTrack())playTrack(nextTrack(),true)};$('#close-player').onclick=()=>{++generation;const a=$('#local-audio');a.pause();a.removeAttribute('src');a.load();activeTrack=null;$('#player').hidden=true;$('.app').classList.remove('has-player','has-local')};
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.page){showPage(b.dataset.page);return}if(b.dataset.filter){homeFilter=b.dataset.filter;$$('[data-filter]').forEach(x=>x.classList.toggle('selected',x===b));renderHome();return}if(b.dataset.library){libraryFilter=b.dataset.library;$$('[data-library]').forEach(x=>x.classList.toggle('selected',x===b));renderLibrary();return}const id=b.dataset.id;switch(b.dataset.action){case 'artist':selectedArtist=id;showPage('artist');return;case 'follow':if(!authenticated)return alert('Открой приложение из Telegram.');state.follow=state.follow.includes(id)?state.follow.filter(x=>x!==id):[...state.follow,id];break;case 'like':if(!authenticated)return;state.options.dislikes=(state.options.dislikes||[]).filter(x=>x!==id);state.likes=state.likes.includes(id)?state.likes.filter(x=>x!==id):[...state.likes,id];break;case 'track':playTrack(byTrack(id));if(document.body.dataset.theme==='ipod')full();return;case 'remove':removeSaved(id);return;default:return}save();render()});
-$('#artist-search').oninput=renderArtists;$('#search-input').oninput=renderSearch;$('#liked-play').onclick=()=>playTrack(liked()[0]);window.addEventListener('hashchange',()=>showPage(location.hash.slice(1),false));
-function msg(el,text,kind){$(el).textContent=text;$(el).dataset.kind=kind}
-function setArtist(name){const id=norm(name);if(!byArtist(id)){state.custom=state.custom.filter(a=>a.id!==id);state.custom.push({id,name,genre:'Исполнитель'})}if(!state.follow.includes(id))state.follow.push(id)}
-$('#artist-form').onsubmit=e=>{e.preventDefault();if(!authenticated)return alert('Открой приложение из Telegram.');const name=$('#artist-name').value.trim();if(!name)return;setArtist(name);save();e.target.reset();$('#artist-search').value='';msg('#artist-message',persisted?'Артист добавлен.':'Артист добавлен на текущий сеанс.','success');render()};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.page){showPage(b.dataset.page);return}if(b.dataset.library){libraryFilter=b.dataset.library;$$('[data-library]').forEach(x=>x.classList.toggle('selected',x===b));renderLibrary();return}const id=b.dataset.id;switch(b.dataset.action){case 'like':if(!authenticated)return;state.options.dislikes=(state.options.dislikes||[]).filter(x=>x!==id);state.likes=state.likes.includes(id)?state.likes.filter(x=>x!==id):[...state.likes,id];break;case 'track':playTrack(byTrack(id));if(document.body.dataset.theme==='ipod')full();return;case 'remove':removeSaved(id);return;default:return}save();render()});
+$('#search-input').oninput=renderSearch;$('#liked-play').onclick=()=>playTrack(liked()[0]);window.addEventListener('hashchange',()=>showPage(location.hash.slice(1),false));
 $('#refresh').onclick=()=>sync().catch(e=>alert(e.message));
-async function boot(){showPage(location.hash.slice(1)||'home',false);const app=window.Telegram?.WebApp;if(app){app.ready();app.expand();try{app.setHeaderColor('#121212');app.setBackgroundColor('#121212')}catch{}}try{if(app?.initData)await api('/api/auth',{initData:app.initData});await connect()}catch{authenticated=false;$('#login').showModal()}}
+async function boot(){showPage(location.hash.slice(1)||'home',false);const app=window.Telegram?.WebApp;if(app){app.ready();app.expand();try{app.setHeaderColor('#121212');app.setBackgroundColor('#121212')}catch{}}try{if(app?.initData&&!location.search.includes("login=1")){
+ try{await api('/api/auth',{initData:app.initData})}catch{}
+}
+await connect()}catch{authenticated=false;$('#login').showModal()}}
 async function connect(){
  authenticated=true;await sync();$('#login').close();
  setInterval(()=>sync().catch(()=>{}),15000);

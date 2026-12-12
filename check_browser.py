@@ -79,9 +79,12 @@ with sync_playwright() as p:
     page.fill("#code", s.issue_code())
     page.click("#enter button")
     page.click("#home-view .avatar")
-    page.check("#enabled")
-    page.select_option("#preset", label="Рок")
-    print(page.evaluate("[graph.filters.length,sound().bands,graph.ctx.state]"))
+    assert page.locator("#enabled,#preset").count() == 0
+    page.click("#manage-codes")
+    page.fill("#guest-name", "Guest")
+    page.click("#issue-code button")
+    secret = page.input_value("#issued input")
+    assert len(secret) == 24
     page.click("#studio button")
     page.click("nav [data-page=create]")
     assert page.locator("#yt-import, #catalog-form, #artist-url").count() == 0
@@ -105,7 +108,7 @@ with sync_playwright() as p:
     page.check("#sc-rights input")
     with page.expect_request("**/api/sc/add") as request:
         page.click(".sc-add")
-    assert request.value.post_data_json == {"key":"choice","authorized":True}
+    assert request.value.post_data_json == {"key":"choice","authorized":True,"profile":"owner"}
     page.wait_for_selector("#sc-progress:text('в медиатеке')")
     page.click("#make-playlist")
     page.fill("#listname", "Test")
@@ -116,17 +119,7 @@ with sync_playwright() as p:
     page.locator("#library-content [data-action=track]").first.click()
     page.click("#player-title")
     page.wait_for_function("audio.currentTime>0.15")
-    page.evaluate(
-        """window.an=graph.ctx.createAnalyser(); graph.limiter.connect(an);window.power=()=>{const x=new Float32Array(an.fftSize);an.getFloatTimeDomainData(x);return Math.hypot(...x)}"""
-    )
-    page.evaluate("sound().bands[1]=-12;applySound()")
-    page.wait_for_timeout(650)
-    low = page.evaluate("power()")
-    page.evaluate("sound().bands[1]=12;applySound()")
-    page.wait_for_timeout(650)
-    high = page.evaluate("power()")
-    print("signal", low, high)
-    assert high > low * 2 and low > 0
+    assert "Second" in page.inner_text("#home-content")
     page.click("#toggle")
     assert page.evaluate("audio.paused")
     for width, height in [(320, 568), (390, 844), (844, 390), (430, 932)]:
@@ -174,6 +167,7 @@ with sync_playwright() as p:
     assert page.inner_text(".status b") == "Album"
     page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=menu]")
+    assert page.locator(".device-menu button").evaluate_all("bs=>bs.map(b=>b.firstChild.textContent)") == ["Все треки","Альбомы","Медиатека"]
     page.click("[data-do=songs]")
     first = page.inner_text(".caption strong")
     ring = page.locator(".wheel").bounding_box()
@@ -219,7 +213,7 @@ with sync_playwright() as p:
     page.click("nav [data-page=home]")
     page.evaluate("write")
     page.reload()
-    page.wait_for_function("authenticated && state.options.theme === 'green'")
+    page.wait_for_function("authenticated && state.options.lists?.length")
     page.evaluate("state.options.theme = 'removed'; render()")
     assert page.get_attribute("body", "data-theme") == "green"
     assert page.is_visible("#home-view .avatar")
@@ -231,5 +225,26 @@ with sync_playwright() as p:
     page.evaluate("write")
     page.reload()
     page.wait_for_function("authenticated && state.tracks.length===1")
+    page.click("#create-view .avatar")
+    page.click("#logout")
+    page.fill("#code", secret)
+    page.click("#enter button")
+    page.wait_for_function("authenticated && profile && profile !== 'owner'")
+    assert page.evaluate("!state.tracks.length && !state.options.history")
+    page.click("#home-view .avatar")
+    assert page.locator("#manage-codes").count() == 0
+    assert page.is_visible("#pair")
+    page.click("[data-theme-id=ipod]")
+    page.reload()
+    page.wait_for_selector(".wheel")
+    other = b.new_page(viewport={"width": 390, "height": 844})
+    other.route("https://telegram.org/**", lambda r: r.abort())
+    other.goto("http://127.0.0.1:" + str(http.server_port))
+    other.fill("#code", secret)
+    other.click("#enter button")
+    other.wait_for_function("authenticated && profile && profile !== 'owner'")
+    assert other.get_attribute("body", "data-theme") == "green"
+    assert page.get_attribute("body", "data-theme") == "ipod"
+    assert other.evaluate("profile") == page.evaluate("profile")
     assert not errors, errors
     b.close()

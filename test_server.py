@@ -122,7 +122,7 @@ class Tests(unittest.TestCase):
         }
         self.assertTrue(s.register_audio(msg, "Album"))
         self.assertFalse(s.register_audio(msg))
-        self.assertIn("artist", s.preferences()["follow"])
+        self.assertNotIn("follow", s.preferences())
         with s.conn() as c:
             self.assertEqual(
                 c.execute("SELECT album FROM tracks").fetchone()[0], "Album"
@@ -140,7 +140,7 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.13.0"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.14.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
@@ -154,6 +154,86 @@ class Tests(unittest.TestCase):
         finally:
             http.shutdown()
             http.server_close()
+
+    def test_isolated_libraries(self):
+        import threading
+        import requests
+
+        self.test_index()
+        http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        self.addCleanup(http.server_close)
+        self.addCleanup(http.shutdown)
+        base = "http://127.0.0.1:" + str(http.server_port) + "/api/"
+        owner = {"Cookie": "music_session=" + s.make_session()}
+
+        def login(code):
+            response = requests.post(base + "auth", json={"code": code})
+            self.assertEqual(response.status_code, 200)
+            return {"Cookie": response.headers["Set-Cookie"].split(";")[0]}
+
+        def library(h):
+            return requests.get(base + "library", headers=h).json()
+
+        def post(path, h, **d):
+            return requests.post(base + path, headers=h, json=d)
+
+        code = post("profiles", owner, name="A").json()["code"]
+        a = login(code)
+        b = login(post("profiles", owner, name="B").json()["code"])
+        self.assertEqual(library(a)["tracks"], [])
+        tid = library(owner)["tracks"][0]["id"]
+        for path in ("../audio/" + tid, "../cover/" + tid, "backup", "profiles"):
+            self.assertIn(requests.get(base + path, headers=a).status_code, [403, 404])
+        for path in ("profiles", "revoke", "restore"):
+            self.assertEqual(post(path, a, name="X").status_code, 403)
+        self.assertEqual(post("preferences", a, profile="owner").status_code, 409)
+        aid = library(a)["profile"]
+        with s.conn() as c:
+            s.attach(c, aid, tid)
+        self.assertEqual(len(library(a)["tracks"]), 1)
+        self.assertEqual(library(b)["tracks"], [])
+        post("preferences", a, likes=[tid], options={
+            "history": [tid], "lists": [{"name": "mix", "ids": [tid]}], "theme": "ipod"
+        })
+        prefs = library(login(code))["prefs"]
+        self.assertEqual(prefs["options"]["history"], [tid])
+        self.assertEqual(prefs["options"]["lists"][0]["name"], "mix")
+        self.assertNotIn("theme", prefs["options"])
+        self.assertNotIn("history", library(b)["prefs"]["options"])
+        post("remove", a, id=tid)
+        s.init()
+        self.assertEqual(library(a)["tracks"], [])
+        self.assertEqual(len(library(owner)["tracks"]), 1)
+        self.assertEqual(post("revoke", owner, id=aid).status_code, 200)
+        self.assertEqual(requests.get(base + "library", headers=a).status_code, 401)
+        self.assertIsNone(s.profile_for_code(code))
+
+    def test_personal_telegram_upload(self):
+        person = s.profile_for_code(s.create_profile("test"))
+        command = s.issue_pairing(person)
+        msg = {"chat": {"type": "private", "id": 123}, "from": {"id": 123}}
+        audio = {"file_unique_id": "guest", "file_id": "f", "file_size": 123}
+        with patch.object(s, "say"), patch.object(s, "tg", return_value={"audio": audio}) as tg:
+            s.handle_update({"message": dict(msg, text=command)})
+            s.handle_update({"message": dict(msg, audio=audio)})
+            s.handle_update({"channel_post": {"chat": {"id": s.CHANNEL}, "audio": audio}})
+            s.handle_update({"message": dict(msg, text="/unlink")})
+            s.handle_update({"message": dict(msg, text=command)})
+            s.handle_update({"message": dict(msg, audio=audio)})
+            tg.assert_called_once()
+        with s.conn() as c:
+            self.assertEqual([r["profile"] for r in c.execute("SELECT profile FROM library")], [person])
+
+    def test_upgrade_legacy_library_once(self):
+        self.test_index()
+        with s.conn() as c:
+            c.execute("DROP TABLE library")
+            c.execute("DROP TABLE profiles")
+        s.init()
+        s.init()
+        with s.conn() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM library WHERE profile='owner'").fetchone()[0], 1)
 
     def test_login(self):
         code = s.issue_code()

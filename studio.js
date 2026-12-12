@@ -1,5 +1,5 @@
 const sheet=$('#studio'), audio=$('#local-audio')
-let repeat=0, original, graph, screenName
+let repeat=0, original, screenName
 function panel(title,body){
  screenName=title
  sheet.innerHTML='<button style="float:right" onclick="sheet.close()">Закрыть</button><h2>'+esc(title)+'</h2>'+body
@@ -15,22 +15,41 @@ function dailyRank(t){
  return Math.sin(parseInt(t.id.slice(0,7),16)+Math.floor(Date.now()/86400000))
 }
 const resolveIds=ids=>ids.map(byTrack).filter(Boolean)
+function showHistory(){
+ const list=resolveIds(state.options.history||[])
+ panel('История прослушивания',list.map(t=>row(t)).join(''))
+ for(const b of $$('#studio .track-open'))b.onclick=()=>sheet.close()
+}
 function collections(){
- const recent=resolveIds(state.options.history||[])
- return (state.options.lists||[]).map((l,i)=>section(esc(l.name),'<button class="secondary-btn" onclick="startList('+i+')">Слушать</button> <button onclick="playlist('+i+')">Изменить</button>'+resolveIds(l.ids).map(t=>row(t)).join(''))).join('')+(recent.length?section('Недавно прослушанное',recent.slice(0,10).map(t=>row(t)).join('')):'')
+ const lists=state.options.lists||[]
+ return section('Плейлисты',lists.map((l,i)=>`<div class="list-block">
+  <div class="album-song"><b>${esc(l.name)}</b><button onclick="playlist(${i})">Изменить</button>
+  <button class="secondary-btn" ${l.ids.length?'':'disabled'} onclick="startList(${i})">Слушать</button></div>
+  ${resolveIds(l.ids).map(t=>row(t)).join('')}</div>`).join(''),
+  '<button class="secondary-btn" id="new-playlist" onclick="playlist()">＋ Создать</button>')
 }
 function startList(i){
  playbackQueue=resolveIds(state.options.lists[i].ids)
  original=null
  playTrack(playbackQueue[0],true)
 }
-function playlist(i){
+function playlist(i,addId){
  const lists=state.options.lists||=[]
  const l=lists[i]||{ids:[],name:''}
- panel('Плейлист','<input id="listname" style="padding:12px;width:100%;color:#111" placeholder="Название" maxlength="80" value="'+esc(l.name)+'">'+[...new Set([...resolveIds(l.ids),...state.tracks])].map(t=>'<label><input type="checkbox" value="'+esc(t.id)+'" '+(l.ids.includes(t.id)?'checked':'')+'> '+esc(t.title+' · '+t.artists)+'</label>').join('')+'<button class="primary" id="commit">Сохранить</button>')
+ panel('Плейлист','<input id="listname" required placeholder="Название" maxlength="80" value="'+esc(l.name)+'">'+[...new Set([...resolveIds(l.ids),...state.tracks])].map(t=>'<label><input type="checkbox" value="'+esc(t.id)+'" '+(l.ids.includes(t.id)||addId===t.id?'checked':'')+'> '+esc(t.title+' · '+t.artists)+'</label>').join('')+'<button class="primary" id="commit">Сохранить</button>')
+ if(lists[i]){
+  const drop=document.createElement('button')
+  drop.textContent='Удалить плейлист'
+  drop.onclick=()=>{
+   if(!confirm('Удалить плейлист? Треки останутся в медиатеке.'))return
+   state.options.lists=state.options.lists.filter((_,index)=>index!==i)
+   save();sheet.close();showPage('library')
+  }
+  sheet.append(drop)
+ }
  $('#commit').onclick=()=>{
  const name=$('#listname').value.trim()
- if(!name)return
+ if(!name)return $("#listname").focus()
  const ids=$$('#studio input:checked').map(el=>el.value)
  const updated=[...(state.options.lists||[])]
  updated[i??updated.length]={name,ids}
@@ -144,9 +163,19 @@ function menu(){
  '<div class="album-song"><b>'+esc(activeTrack.title)+'</b>'+savedButton(activeTrack)+'</div>'+
  '<button id="mix">Перемешать · '+(original?'вкл':'выкл')+'</button>'+
  '<button id="loop">Повтор · '+['выкл','всё','трек'][repeat]+'</button>'+
- '<button onclick="settings()">Звук</button><button id="stop">Остановить</button><h3>Очередь</h3>'+
+ '<button id="add-to-list">В плейлист</button>'+
+ '<button id="stop">Остановить</button><h3>Очередь</h3>'+
  playbackQueue.map((x,i)=>'<button class="q" data-index="'+i+'">'+(activeTrack.id===x.id?'▶ ':'')+esc(x.title+' · '+x.artists.join(', '))+'</button>').join(''))
  for(const b of $$('#studio .q'))b.onclick=()=>{sheet.close();playTrack(playbackQueue[b.dataset.index],true)}
+ $('#add-to-list').onclick=()=>{
+  const id=activeTrack.id
+  const lists=state.options.lists||[]
+  now.close()
+  panel('В плейлист','<button id="from-track">＋ Создать плейлист</button>'+lists.map((l,i)=>
+   `<button class="q" data-list="${i}">${esc(l.name)}${l.ids.includes(id)?' ✓':''}</button>`).join(''))
+  $('#from-track').onclick=()=>playlist(undefined,id)
+  for(const b of $$('#studio [data-list]'))b.onclick=()=>playlist(Number(b.dataset.list),id)
+ }
  $('#stop').onclick=()=>{sheet.close();now.close();$('#close-player').click()}
  $('#loop').onclick=()=>{repeat=(repeat+1)%3;queueChanged()}
  $('#mix').onclick=()=>{
@@ -175,98 +204,61 @@ $('#share').onclick=async()=>{
   else{await navigator.clipboard.writeText(text);panel('Название скопировано',esc(text))}
  }catch(e){if(e.name!=='AbortError')panel('Поделиться',esc(text))}
 }
-const hz=[31,62,125,250,500,1000,2000,4000,8000,16000]
-const curves={
- 'По умолчанию':hz.map(()=>0),
- 'Хип-хоп':[5,5,3,1,-1,-1,1,2,3,2],
- 'Рэп':[4,3,2,-1,-2,2,3,2,1,1],
- 'Trap':[6,5,1,-1,-2,0,1,3,4,3],
- 'Усиление басов':[5,4,3,2,1,0,0,0,0,0],
- 'Глубокий бас':[7,6,2,0,-1,0,0,0,0,0],
- 'Электронная музыка':[4,4,1,-1,-2,0,2,3,4,4],
- 'Рок':[4,3,1,-1,-2,1,3,4,3,2],
- 'Поп':[-1,1,2,3,3,2,1,0,1,2],
- 'Джаз':[2,2,1,2,-1,-1,0,1,3,3],
- 'Вокал':[-3,-2,-1,1,3,4,3,2,0,-1],
- 'Акустика':[2,1,1,2,2,1,2,3,2,1],
- 'Ночной режим':[-5,-4,-2,0,1,2,2,0,-2,-4]
-}
-function sound(){
- return state.options.sound||={enabled:false,bands:[...curves['По умолчанию']],volume:100,bass:0,pre:0,balance:0,mono:false,mode:0,custom:[]}
-}
-function applySound(){
- const s=sound()
- if(!graph&&!s.enabled)return
- if(!graph){
- const ctx=new AudioContext(), source=ctx.createMediaElementSource(audio)
- const filters=hz.map(f=>new BiquadFilterNode(ctx,{type:'peaking',frequency:f,Q:1.41}))
- const bass=new BiquadFilterNode(ctx,{type:'lowshelf',frequency:130})
- const gain=ctx.createGain(), channels=ctx.createGain(), pan=ctx.createStereoPanner()
- channels.channelCountMode='explicit'
- const limiter=new DynamicsCompressorNode(ctx,{threshold:-2,knee:0,ratio:20,attack:.002,release:.15})
- const compressor=ctx.createDynamicsCompressor()
- ;[...filters,bass,channels,pan,compressor,gain,limiter,ctx.destination].reduce((a,b)=>a.connect(b),source)
- graph={ctx,filters,bass,gain,channels,pan,compressor,limiter}
- }
- const {ctx,filters,bass,gain,channels,pan,compressor,limiter}=graph
- ctx.resume().catch(()=>{})
- const set=(p,v)=>p.setTargetAtTime(s.enabled?v:0,ctx.currentTime,.025)
- filters.forEach((f,i)=>set(f.gain,s.bands[i]))
- set(bass.gain,s.bass)
- set(pan.pan,s.balance/100)
- channels.channelCount=s.enabled&&s.mono?1:2
- compressor.threshold.value=s.mode?-22:0
- compressor.ratio.value=s.enabled&&s.mode?3:1
- limiter.ratio.value=s.enabled?20:1
- gain.gain.setTargetAtTime(s.enabled?s.volume/100*10**((s.pre+[0,-6,0,3][s.mode])/20):1,ctx.currentTime,.025)
-}
-audio.addEventListener('play',applySound)
 function settings(){
- const s=sound()
- const slider=(key,label,min,max,val)=>`<label>${label} <output>${val}</output><input type="range" min="${min}" max="${max}" data-key="${key}" value="${val}"></label>`
- panel('Настройки',`${themes.picker()}<p>Spotyk 0.13.0 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
- <label><input id="discover" type="checkbox" ${state.options.discover?'checked':''}> Открывать новое в медиатеке</label><p>Если выключено, на главной будут только выбранные артисты.</p>
- <h3>Звук</h3><label><input type="checkbox" id="enabled" ${s.enabled?'checked':''}> Обработка звука и эквалайзер</label>
- <p>На iPhone обработка может прерываться при блокировке. Для стандартного плеера отключи её и перезапусти приложение.</p>
- ${slider('volume','Громкость, %',0,100,s.volume)}${slider('pre','Предусиление, дБ',-12,12,s.pre)}${slider('bass','Бас, дБ',0,12,s.bass)}${slider('balance','Баланс',-100,100,s.balance)}
- <label><input type="checkbox" id="mono" ${s.mono?'checked':''}> Моно</label>
- Компрессия <select id="mode">${['Выкл','Тихий','Обычный','Громкий'].map((n,i)=>'<option '+(s.mode===i?'selected':'')+'>'+n+'</option>').join('')}</select>
- <h3>Эквалайзер</h3><select id="preset"><option disabled selected>Выбрать пресет</option>${[...Object.keys(curves),...s.custom.map(c=>c.name)].map(n=>'<option>'+esc(n)+'</option>').join('')}</select>
- <svg style="width:100%;height:auto" viewBox="0 0 300 110"><path d="M5 55H295" stroke="#fff4"/><polyline id="curve" fill="none" stroke="#42e686" stroke-width="3"/></svg>
- ${hz.map((f,i)=>slider(i,f+' Гц · дБ',-12,12,s.bands[i])).join('')}
- <button id="keep">Сохранить пресет</button><button id="drop">Удалить выбранный</button><button id="reset">Сбросить</button>`)
- const draw=()=>$('#curve').setAttribute('points',s.bands.map((v,i)=>(6+i*32)+','+(55-v*4)).join(' '))
- draw()
- function commit(){
- state.options.sound=s
- try{applySound()}catch{alert('Обработка недоступна в этом браузере');s.enabled=false;$('#enabled').checked=false}
- save();draw()
+ const owner=profile==='owner'
+ panel('Настройки',`${themes.picker()}
+ <h3>Медиатека</h3>
+ ${owner?'<button id="manage-codes">Личные коды</button>':'<button id="pair">Привязать Telegram</button><div id="pair-command"></div>' }
+ <button id="logout">Выйти</button>
+ ${owner?`<p><a href="/api/backup" download>Скачать копию моей медиатеки</a></p>
+ <label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>`:''}
+ <p>Spotyk 0.14.0 · Тема сохраняется на этом устройстве.</p>`)
+ if(owner)$('#manage-codes').onclick=manageCodes
+ else $('#pair').onclick=async()=>{
+  const target=$('#pair-command')
+  try{
+   const data=await api('/api/pair',{})
+   target.innerHTML=`<p>Отправь эту команду боту в личном чате в течение 5 минут. Затем можно отправлять ему аудиофайлы. Для отключения используй /unlink.</p><input readonly value="${esc(data.command)}" onclick="this.select()">`
+  }catch(err){target.textContent=err.message}
  }
- $('#discover').onchange=e=>{state.options.discover=e.target.checked;save();renderHome()}
- for(const k of ['enabled','mono'])$('#'+k).onchange=e=>{s[k]=e.target.checked;commit()}
- $('#mode').onchange=e=>{s.mode=e.target.selectedIndex;commit()}
- for(const el of $$('#studio input[type=range]')){
- el.oninput=()=>{
- const key=el.dataset.key
- if(isNaN(key))s[key]=+el.value
- else s.bands[key]=+el.value
- el.previousElementSibling.textContent=el.value
- state.options.sound=s;draw();applySound()
+ $('#logout').onclick=async()=>{
+  try{
+   await write
+   await api('/api/logout',{})
+   location.replace('/?login=1')
+  }catch(err){alert(err.message)}
  }
- el.onchange=commit
+}
+async function manageCodes(){
+ panel('Личные коды',`<p>Для каждого человека создай отдельный код. Один код открывает одну и ту же библиотеку на всех устройствах.</p>
+ <form id="issue-code"><input id="guest-name" placeholder="Имя" maxlength="48" required><button class="primary">Создать код</button></form>
+ <div id="issued" role="status"></div><div id="profiles"></div>`)
+ const issued=$('#issued'), profiles=$('#profiles')
+ async function refresh(){
+  const rows=await api('/api/profiles')
+  profiles.innerHTML=rows.map(r=>`<div class="album-song"><b>${esc(r.name)}</b><button data-revoke="${esc(r.id)}">Отозвать</button></div>`).join('')
  }
- const index=()=>$('#preset').selectedIndex-1-Object.keys(curves).length
- $('#preset').onchange=()=>{
- s.bands=[...(index()<0?curves[$('#preset').value]:s.custom[index()].bands)]
- s.bands.forEach((v,i)=>{const el=$('[data-key="'+i+'"]');el.value=v;el.previousElementSibling.textContent=v})
- commit()
+ profiles.onclick=async e=>{
+  const id=e.target.dataset.revoke
+  if(!id||!confirm('Закрыть доступ по коду на всех устройствах? Повторно войти по нему будет нельзя.'))return
+  try{await api('/api/revoke',{id});issued.replaceChildren();await refresh()}catch(err){alert(err.message)}
  }
- $('#keep').onclick=()=>{
- const name=prompt('Имя пресета')?.trim()
- if(name){s.custom.push({name:name.slice(0,40),bands:[...s.bands]});commit();settings()}
+ $('#issue-code').onsubmit=async e=>{
+  e.preventDefault()
+  const form=e.target, button=form.querySelector('button')
+  button.disabled=true
+  try{
+   const {code}=await api('/api/profiles',{name:form.querySelector('input').value})
+   issued.innerHTML=`<p>Сохрани этот код. Он показывается один раз и действует до отзыва.</p><input readonly aria-label="Личный код" value="${esc(code)}"><button>Скопировать</button>`
+   issued.querySelector('button').onclick=async ev=>{
+    const b=ev.currentTarget
+    try{await navigator.clipboard.writeText(code);b.textContent='Скопировано'}catch{issued.querySelector('input').select()}
+   }
+   form.reset()
+   await refresh()
+  }catch(err){alert(err.message)}finally{button.disabled=false}
  }
- $('#drop').onclick=()=>{if(index()>=0){s.custom.splice(index(),1);commit();settings()}else alert('Выбери свой пресет')}
- $('#reset').onclick=()=>{delete state.options.sound;applySound();save();settings()}
+ try{await refresh()}catch(err){profiles.textContent=err.message}
 }
 async function restoreFile(file){
  if(!file||!confirm('Восстановить треки и настройки в пустую базу?')) return

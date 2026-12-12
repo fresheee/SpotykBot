@@ -58,12 +58,12 @@ body[data-theme=ipod] :is(.primary,.chip.selected,.add-button,.avatar){backgroun
 #device .pod-pages #studio[open]{z-index:10;padding:10px 12px 24px}
 #device .pod-pages #now[open]{z-index:6;padding:0}
 #device .pod-pages :is(.page-top,.avatar,.track-header .back,.track-header h1,#find-music>h2,#studio>h2:first-of-type){display:none}
-#device .pod-pages :is(.top,.track-header,.library-chips,.section-title,h3,.artist-bar){padding:6px 9px;margin:0;background:linear-gradient(#f2f6fb,#c6d1de)!important;color:#25364d;font-size:14px;font-weight:bold;border-block:1px solid #aeb9c7;text-shadow:0 1px white}
+#device .pod-pages :is(.top,.track-header,.library-chips,.section-title,h3){padding:6px 9px;margin:0;background:linear-gradient(#f2f6fb,#c6d1de)!important;color:#25364d;font-size:14px;font-weight:bold;border-block:1px solid #aeb9c7;text-shadow:0 1px white}
 #device .pod-pages .track-header{justify-content:end}
 #device .pod-pages .section{margin:0 0 6px}
 #device .pod-pages .tracks{padding:0}
-#device .pod-pages :is(.track,.library-row,.artist-row,.cat-row,.q){background:white;color:#182433;padding:5px 9px;min-height:45px;border-radius:0;border-bottom:1px solid #d5deeb;margin:0;gap:7px}
-#device .pod-pages :is(.track,.library-row,.artist-row,.cat-row,.q):nth-child(even){background:#eff5fc}
+#device .pod-pages :is(.track,.library-row,.cat-row,.q){background:white;color:#182433;padding:5px 9px;min-height:45px;border-radius:0;border-bottom:1px solid #d5deeb;margin:0;gap:7px}
+#device .pod-pages :is(.track,.library-row,.cat-row,.q):nth-child(even){background:#eff5fc}
 #device .pod-pages :is(.track-open,.library-row){gap:8px}
 #device .pod-pages .cover{width:36px;height:36px;border-radius:2px}
 #device .pod-pages .track-text strong{font-weight:bold;font-size:14px;margin-bottom:1px}
@@ -76,9 +76,9 @@ body[data-theme=ipod] :is(.primary,.chip.selected,.add-button,.avatar){backgroun
 #device .pod-pages :is(input,select){max-width:100%;accent-color:#2585e9}
 #device .pod-pages :is(.search-grid,.release-grid){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:8px;margin:0}
 #device .pod-pages .release-tile{text-align:left;color:#142137;padding:0}
-#device .pod-pages :is(.cat-art,.category,.intro,.artist-head,.artist-panel,.queue-row){background:linear-gradient(150deg,#f3f6fb,#cddaea)!important;color:#172e47;border-radius:4px;padding:9px}
+#device .pod-pages :is(.cat-art,.category,.intro,.queue-row){background:linear-gradient(150deg,#f3f6fb,#cddaea)!important;color:#172e47;border-radius:4px;padding:9px}
 #device .pod-pages .category{height:60px;font-size:14px}
-#device .pod-pages :is(.secondary-btn,.chip,.sheet button,.get,.toggle-artist,.artist-add,.add-button,.round,.cat-tabs button,.primary,summary){
+#device .pod-pages :is(.secondary-btn,.chip,.sheet button,.get,.add-button,.round,.cat-tabs button,.primary,summary){
  color:#1e3551;background:linear-gradient(white,#e3eaf3 48%,#ccd6e3 50%,#f1f6fc);border:1px solid #9baabc;box-shadow:0 1px 1px #17294322;border-radius:6px;font-size:13px;padding:8px 10px;font-weight:bold;margin:2px
 }
 #device .pod-pages :is(.chip.selected,.primary,.add-button,.play,[aria-pressed=true]:not(#fav,#dislike),.pod-focus,.track:has(.pod-focus),.track:active,.library-row:active,.cat-row:active){
@@ -91,8 +91,6 @@ body[data-theme=ipod] :is(.primary,.chip.selected,.add-button,.avatar){backgroun
 #device .pod-pages #studio h3{margin:0 -12px 10px;padding:9px 12px}
 #device .pod-pages #studio h3:first-of-type{margin-top:-10px}
 #device .pod-pages #studio label{margin:10px 0}
-#device .pod-pages #curve{stroke:#8999ae;background:#e8f0fa}
-#device .pod-pages #curve polyline{stroke:#1d73c7}
 #device .pod-pages .link-form{background:none;padding:6px}
 #device .pod-pages #now:before{display:none}
 #device #now .deck{display:grid;grid-template-columns:40% 1fr;grid-template-rows:auto 1fr auto auto;gap:2px 12px;padding:0 12px;background:linear-gradient(#fff 60%,#e0e8f0)}
@@ -113,16 +111,11 @@ body[data-theme=ipod] :is(.primary,.chip.selected,.add-button,.avatar){backgroun
  .pod-pages .view:not([hidden]),.pod-pages dialog[open]{animation:pod-slide .18s ease-out}
  @keyframes pod-slide{from{transform:translateX(12%)}}
 }
-#device .pod-pages input.pod-adjust{accent-color:#e28312;outline:3px solid #efa039}
 #device .pod-pages .library-row .cover{flex:none}
 #device .pod-pages .section-title h2{font-size:15px;margin:0}
-#device .pod-pages :is(.search-artist,.field,.url){height:40px}
+#device .pod-pages :is(.field,.url){height:40px}
 #device .pod-pages #studio .q{width:100%;margin:0;text-align:left}
 #device .pod-pages #studio .cat-row{width:100%;margin:0}
-#device .pod-pages #studio #curve{border-radius:6px}
-#device .pod-pages .artist-head :is(h1,h2,strong){color:#152233;text-shadow:none}
-#device .pod-pages .artist-head h1{font-size:23px}
-#device .pod-pages .artist-head{min-height:110px}
 #device .pod-pages .external{color:#0862bb}
 #device .pod-pages input::placeholder{color:#647487}
 #device .pod-pages #studio input[type=file]{font-size:12px}
@@ -136,8 +129,6 @@ body[data-theme=ipod] :is(.primary,.chip.selected,.add-button,.avatar){backgroun
  #device .pod-pages #now .deck #toggle{width:39px;height:39px}
 }
 #device .pod-pages > [inert]{visibility:hidden}
-#device .pod-pages .view .artist-head .actions{display:flex;flex-wrap:wrap;gap:4px}
-#device .pod-pages .view .artist-head .actions button{min-height:36px}
 
 /* Import and library membership */
 .sc-search{margin:0 0 20px}
@@ -205,3 +196,16 @@ body[data-theme=green] #now .deck .meta strong{line-height:1.3}
 @media(max-height:680px){
  #device #now .deck{grid-template-columns:31% minmax(0,1fr)}
 }
+#listname,#guest-name,#issued input{font-size:16px;width:100%;min-width:0;padding:12px;color:#152233;background:white;border:1px solid #bec5cc;border-radius:8px}
+#issued input{font:15px monospace;user-select:all}
+#profiles .album-song,.list-block>.album-song{padding:9px var(--gutter);border-bottom:1px solid #8885;gap:6px}
+.list-block button{font-size:13px}
+#manage-codes,#issue-code button{background:var(--green);color:#121212}
+
+#pair-command input{padding:9px;width:100%;font-size:16px}
+#issued input,#pair-command input{user-select:text;-webkit-user-select:text}
+#studio a[download]{color:var(--green)}
+#library-content .section-title h2{flex:1;min-width:0}
+#device .pod-pages #new-playlist{white-space:nowrap}
+#device .pod-pages .list-block>.album-song{flex-wrap:wrap}
+#device .pod-pages .list-block>.album-song b{min-width:75px}

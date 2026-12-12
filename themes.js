@@ -1,14 +1,16 @@
 'use strict'
 const themes = (() => {
  const labels = {green:'Зелёная', ipod:'2000s'}
- const selected = () => Object.hasOwn(labels,state.options.theme) ? state.options.theme : 'green'
+ let deviceTheme='green'
+ try{deviceTheme=localStorage.getItem('spotyk.theme')||'green'}catch{}
+ const selected=()=>Object.hasOwn(labels,deviceTheme)?deviceTheme:'green'
  const picker = () => `<h3>Тема</h3><div class="theme-picker">${Object.entries(labels).map(([id,name]) =>
   `<button data-theme-id="${id}" aria-pressed="${selected()===id}"><i></i>${name}</button>`).join('')}</div>`
  sheet.addEventListener('click', e => {
   const id = e.target.closest('[data-theme-id]')?.dataset.themeId
   if(!id)return
-  state.options.theme=id
-  save()
+  deviceTheme=id
+  try{localStorage.setItem('spotyk.theme',id)}catch{}
   sheet.close()
   now.close()
   showPage('home')
@@ -22,7 +24,6 @@ const themes = (() => {
  const btn=(key,name,img)=>`<button data-do="${key}" aria-label="${name}" title="${name}">${symbols[img]?glyph(img):icon(img)}</button>`
  const wheel=`<div class="lcd"><div class="status"><b></b><span></span><i></i></div><div class="display"></div><div class="pod-pages"></div><div class="transport"></div></div>
  <div class="wheel">${btn('menu','Меню','bars')}${btn('back','Назад','back')}${btn('settings','Настройки','gear')}${btn('create','Добавить','plus')}<button data-do="ok" aria-label="Выбрать"></button></div>`
- const links={library:'Медиатека',search:'Поиск',create:'Добавить',liked:'Любимые',feed:'Подборки',artists:'Артисты',settings:'Настройки'}
  let mode='albums', index=0, albumIndex=0, items=[], beforeMenu
  function transport(){
   const target=device.querySelector('.lcd > .transport')
@@ -35,17 +36,17 @@ const themes = (() => {
    `<button data-do="full">${esc(activeTrack.title)}</button>`:
    '<button data-do="library">Медиатека · '+tracks().length+'</button><button data-do="search">Поиск</button>'
  }
- const menu=()=>({albums:'Альбомы',songs:'Все треки',...(activeTrack?{full:'Сейчас играет'}:{}),...links})
+ const menu=()=>({songs:'Все треки',albums:'Альбомы',library:'Медиатека'})
  // Keep one set of forms, event handlers and playback controls in every theme.
  const pagesInPod=[...$$('.view'), now, sheet].map(node=>{
   const anchor=document.createComment(node.id)
   node.before(anchor)
   return {node,anchor}
  })
- const titles={search:'Поиск',library:'Медиатека',liked:'Любимые треки',artists:'Артисты',artist:'Исполнитель',feed:'Подборки',create:'Добавить музыку'}
+ const titles={search:'Поиск',library:'Медиатека',liked:'Любимые треки',create:'Добавить музыку'}
  let lastPage='home', trail=[]
  function layer(){
-  return sheet.open?sheet:now.open?now:current==='home'?null:$('#'+(current==='feed'?'home':current)+'-view')
+  return sheet.open?sheet:now.open?now:current==='home'?null:$('#'+current+'-view')
  }
  function syncScreen(){
   if(document.body.dataset.theme!=='ipod')return
@@ -70,13 +71,6 @@ const themes = (() => {
    if(Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,audio.currentTime+n*5))
    return
   }
-  const slider=root.querySelector('input.pod-adjust')
-  if(slider){
-   slider.stepUp(n)
-   slider.dispatchEvent(new Event('input'))
-   slider.dispatchEvent(new Event('change'))
-   return
-  }
   const options=[...root.querySelectorAll('button:not(:disabled),input:not(:disabled),summary,select,a[href]')]
    .filter(el=>el.getClientRects().length&&!el.matches('.track-action'))
   const prev=root.querySelector('.pod-focus')
@@ -89,8 +83,6 @@ const themes = (() => {
  }
  function innerCommand(key){
   if(key==='back'){
-   const slider=layer().querySelector('.pod-adjust')
-   if(slider){slider.classList.remove('pod-adjust');return}
    if(sheet.open)sheet.close()
    else if(now.open)now.close()
    else showPage(trail.at(-1)||'home')
@@ -105,10 +97,6 @@ const themes = (() => {
    if(layer()===now)return $('#toggle').click()
    const target=layer().querySelector('.pod-focus')
    if(!target)return point(1)
-   if(target.type==='range'){
-    target.classList.toggle('pod-adjust')
-    return
-   }
    if(target.matches('input,select'))target.focus()
    target.click()
   }else return false
@@ -118,7 +106,7 @@ const themes = (() => {
 
   const albums=groupedAlbums()
   if(mode==='album'&&!albums[albumIndex])mode='albums'
-  if(mode==='albums'&&!albums.length)mode='songs'
+  if(mode==='albums'&&!albums.length&&tracks().length&&!beforeMenu)mode='songs'
   items=mode==='menu'?Object.keys(menu()):mode==='albums'?albums:mode==='album'?albums[albumIndex].tracks:tracks()
   index=Math.max(0,Math.min(index,items.length-1))
   const item=items[index], screen=device.querySelector('.display')
