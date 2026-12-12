@@ -952,7 +952,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.10.0"})
+            return self.reply(200, {"ok": True, "version": "0.11.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),

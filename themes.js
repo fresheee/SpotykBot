@@ -20,7 +20,7 @@ const themes = (() => {
  symbols.gear='<circle cx="12" cy="12" r="3.5"/><path d="M10 2h4l.6 2.5 2 .9 2.3-1.3 2.8 3-1.4 2.2.7 2 2 .7v3l-2.6.5-1 1.8.8 2.2-3.3 2-1.8-1.8-2.2.4L12 22H9l-.7-2.5-2-.9-2.1.7L2 16l1.7-1.8-.2-2L1 11V8l2.8-.4 1.4-1.9-.5-2L8 2.5l1.2 1.6Z"/>'
  symbols.bars='<path d="M3 5h18M3 12h18M3 19h18"/>'
  const btn=(key,name,img)=>`<button data-do="${key}" aria-label="${name}" title="${name}">${symbols[img]?glyph(img):icon(img)}</button>`
- const wheel=`<div class="lcd"><div class="status"><b></b><span></span><i></i></div><div class="display"></div><div class="transport"></div></div>
+ const wheel=`<div class="lcd"><div class="status"><b></b><span></span><i></i></div><div class="display"></div><div class="pod-pages"></div><div class="transport"></div></div>
  <div class="wheel">${btn('menu','Меню','bars')}${btn('back','Назад','back')}${btn('settings','Настройки','gear')}${btn('create','Добавить','plus')}<button data-do="ok" aria-label="Выбрать"></button></div>`
  const links={library:'Медиатека',search:'Поиск',create:'Добавить',liked:'Любимые',feed:'Подборки',artists:'Артисты',settings:'Настройки'}
  const arcade=`<div class="badge"><i></i></div><header>SPOTYK<small>WEBB3.0 &nbsp; / &nbsp; MUSIC SYSTEM</small></header>
@@ -28,7 +28,7 @@ const themes = (() => {
  <footer><div class="transport"></div><div class="arc-load"></div><div class="arc-info">PLAYER 01 <span>● SYSTEM READY</span></div></footer>`
  let mode='albums', index=0, albumIndex=0, items=[], beforeMenu
  function transport(){
-  const target=device.querySelector('.transport')
+  const target=device.querySelector('.lcd > .transport,footer .transport')
   if(!target)return
   const playing=activeTrack&&!audio.paused
   const status=device.querySelector('.status span')
@@ -39,7 +39,86 @@ const themes = (() => {
    '<button data-do="library">Медиатека · '+tracks().length+'</button><button data-do="search">Поиск</button>'
  }
  const menu=()=>({albums:'Альбомы',songs:'Все треки',...(activeTrack?{full:'Сейчас играет'}:{}),...links})
+ // Keep one set of forms, event handlers and playback controls in every theme.
+ const pagesInPod=[...$$('.view'), now, sheet].map(node=>{
+  const anchor=document.createComment(node.id)
+  node.before(anchor)
+  return {node,anchor}
+ })
+ const titles={search:'Поиск',library:'Медиатека',liked:'Любимые треки',artists:'Артисты',artist:'Исполнитель',feed:'Подборки',create:'Добавить музыку'}
+ let lastPage='home', trail=[]
+ function layer(){
+  return sheet.open?sheet:now.open?now:current==='home'?null:$('#'+(current==='feed'?'home':current)+'-view')
+ }
+ function syncScreen(){
+  if(document.body.dataset.theme!=='ipod')return
+  const front=layer()
+  for(const {node} of pagesInPod)node.inert=node!==front
+  const lcd=device.querySelector('.lcd')
+  lcd.classList.toggle('inside',!!front)
+  lcd.classList.toggle('overlay',now.open||sheet.open)
+  if(front)lcd.querySelector('.status b').textContent=sheet.open?screenName:now.open?'Сейчас играет':titles[current]
+  else display()
+ }
+ for(const dialog of [now,sheet]){
+  new MutationObserver(syncScreen).observe(dialog,{attributes:true,attributeFilter:['open'],childList:true})
+ }
+ function dismiss(){
+  sheet.close()
+  now.close()
+ }
+ function point(n){
+  const root=layer()
+  if(root===now){
+   if(Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(audio.duration,audio.currentTime+n*5))
+   return
+  }
+  const slider=root.querySelector('input.pod-adjust')
+  if(slider){
+   slider.stepUp(n)
+   slider.dispatchEvent(new Event('input'))
+   slider.dispatchEvent(new Event('change'))
+   return
+  }
+  const options=[...root.querySelectorAll('button:not(:disabled),input:not(:disabled),summary,select,a[href]')]
+   .filter(el=>el.getClientRects().length&&!el.matches('.track-action'))
+  const prev=root.querySelector('.pod-focus')
+  const i=options.indexOf(prev)
+  prev?.classList.remove('pod-focus')
+  if(!options.length){root.scrollBy(0,n*50);return}
+  const choice=options[Math.max(0,Math.min(options.length-1,i<0?(n>0?0:options.length-1):i+n))]
+  choice.classList.add('pod-focus')
+  choice.scrollIntoView({block:'nearest',inline:'nearest'})
+ }
+ function innerCommand(key){
+  if(key==='back'){
+   const slider=layer().querySelector('.pod-adjust')
+   if(slider){slider.classList.remove('pod-adjust');return}
+   if(sheet.open)sheet.close()
+   else if(now.open)now.close()
+   else showPage(trail.at(-1)||'home')
+  }else if(key==='menu'){
+   dismiss()
+   if(mode!=='menu'){beforeMenu={mode,index};mode='menu';index=0}
+   showPage('home')
+  }else if(key==='create'){
+   dismiss()
+   showPage('create')
+  }else if(key==='ok'){
+   if(layer()===now)return $('#toggle').click()
+   const target=layer().querySelector('.pod-focus')
+   if(!target)return point(1)
+   if(target.type==='range'){
+    target.classList.toggle('pod-adjust')
+    return
+   }
+   if(target.matches('input,select'))target.focus()
+   target.click()
+  }else return false
+  return true
+ }
  function display(){
+
   const albums=groupedAlbums()
   if(mode==='album'&&!albums[albumIndex])mode='albums'
   if(mode==='albums'&&!albums.length)mode='songs'
@@ -65,14 +144,23 @@ const themes = (() => {
    covers.push(`<button data-offset="${offset}" aria-label="${esc(x.title)}" style="--pos:${offset};--depth:${Math.abs(offset)};--sign:${Math.sign(offset)}">
    ${icon('music')}${url?`<img alt="" draggable="false" src="${esc(url)}" onerror="this.remove()">`:''}</button>`)
   }
-  screen.innerHTML=`<div class="covers">${covers.join('')}</div><button data-do="ok" class="caption"><strong>${esc(item.title)}</strong><small>${esc(item.artist||item.artists.join(', '))} · ${index+1} / ${items.length}</small></button>`
+  screen.innerHTML=`<div class="covers">${covers.join('')}</div><button data-do="ok" class="caption"><strong>${esc(item.title)}</strong><small>${esc(item.artist??item.artists.join(', '))} · ${index+1} / ${items.length}</small></button>`
  }
  function rotate(n){
-  if(!items.length)return
+  if(layer())return point(n)
+  if(items.length<2)return
+  const old=new Map([...device.querySelectorAll('[data-offset]')].map(b=>[+b.dataset.offset,getComputedStyle(b).transform]))
   index=((index+n)%items.length+items.length)%items.length
   display()
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   for(const b of device.querySelectorAll('[data-offset]')){
+    const from=old.get(+b.dataset.offset+n)
+    if(from)b.animate([{transform:from},{transform:getComputedStyle(b).transform}],{duration:245,easing:'ease-out'})
+   }
+  }
  }
  function command(key){
+  if(selected()==='ipod'&&layer()&&innerCommand(key))return
   switch(key){
    case 'settings':settings();break
    case 'prev':previous();break
@@ -95,10 +183,11 @@ const themes = (() => {
     if(!t)return command('create')
     if(mode==='menu')return command(t)
     if(mode==='albums'){albumIndex=index;index=0;mode='album';display();return}
-    if(activeTrack?.id===t.id)return command('toggle')
+    if(activeTrack?.id===t.id){full();return}
     original=null
     playbackQueue=items.slice()
     playTrack(t,true)
+    full()
     transport()
     break
    }
@@ -107,7 +196,7 @@ const themes = (() => {
  }
  device.onclick=e=>{
   const b=e.target.closest('button')
-  if(!b)return
+  if(!b||!device.contains(b)||!b.matches('[data-do],[data-offset]'))return
   if(dragged&&e.detail){dragged=false;return}
   if(+b.dataset.offset)rotate(+b.dataset.offset)
   else command(b.dataset.do||'ok')
@@ -118,6 +207,7 @@ const themes = (() => {
   dragged=false
   const ring=e.target.closest('.wheel')
   if(!ring||!e.isPrimary||e.button!==0)return
+  document.activeElement?.blur()
   const r=ring.getBoundingClientRect()
   const x=r.left+r.width/2,y=r.top+r.height/2
   if(Math.hypot(e.clientX-x,e.clientY-y)<r.width*.22)return
@@ -143,15 +233,37 @@ const themes = (() => {
  function render(){
   const theme=selected()
   if(document.body.dataset.theme!==theme){
+   if(document.body.dataset.theme==='ipod'){
+    dismiss()
+    for(const {node,anchor} of pagesInPod){node.inert=false;anchor.after(node)}
+   }
    document.body.dataset.theme=theme
    device.innerHTML=theme==='ipod'?wheel:theme==='arcade'?arcade:''
+   if(theme==='ipod'){
+    for(const {node} of pagesInPod)device.querySelector('.pod-pages').append(node)
+    lastPage='home';trail=[]
+   }
    mode='albums';index=0
   }
-  const visible=current==='home'&&theme!=='green'
+  const visible=theme==='ipod'||current==='home'&&theme!=='green'
   document.body.classList.toggle('on-device',visible)
   if(!visible)return
-  if(theme==='ipod')display()
+  if(theme==='ipod'){
+   if(lastPage!==current){
+    if(current==='home')trail=[]
+    else if(trail.includes(current))trail=trail.slice(0,trail.indexOf(current))
+    else if(lastPage!=='home'&&trail.at(-1)!==lastPage)trail.push(lastPage)
+    lastPage=current
+    document.querySelectorAll('.pod-focus').forEach(el=>el.classList.remove('pod-focus'))
+   }
+   syncScreen()
+  }
   transport()
  }
- return {picker,render}
+ function open(dialog){
+  if(dialog.open)return
+  if(selected()==='ipod')dialog.show()
+  else dialog.showModal()
+ }
+ return {picker,render,open}
 })()

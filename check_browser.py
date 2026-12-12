@@ -54,7 +54,8 @@ with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
     page = b.new_page(viewport={"width": 390, "height": 844})
     page.set_default_timeout(3000)
-    page.on("pageerror", lambda e: print("ERROR", e))
+    errors = []
+    page.on("pageerror", lambda e: errors.append(e.stack))
     page.route("https://telegram.org/**", lambda r: r.abort())
 
     def audio_route(route):
@@ -230,8 +231,21 @@ with sync_playwright() as p:
     page.click(".wheel [data-do=ok]")
     page.wait_for_function("!audio.paused && audio.currentTime > 0")
     src = page.evaluate("audio.src")
+    assert page.is_visible("#now")
+    turn(0, 1)
+    assert page.evaluate("audio.currentTime >= 5")
+    page.click(".wheel [data-do=ok]")
+    assert page.evaluate("audio.paused")
+    page.click(".wheel [data-do=ok]")
+    page.click(".wheel [data-do=back]")
+    page.click(".wheel [data-do=menu]")
+    page.click(".device-menu [data-do=library]")
+    turn(0, 1)
+    assert page.is_visible("#library-view .pod-focus")
+    page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=create]")
-    page.click("nav [data-page=home]")
+    assert page.is_visible("#query")
+    page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=settings]")
     page.click("[data-theme-id=arcade]")
     page.click(".arc-links [data-do=library]")
@@ -243,4 +257,5 @@ with sync_playwright() as p:
     page.click(".arc-links [data-do=settings]")
     page.click("[data-theme-id=green]")
     assert page.is_visible("#home-view .avatar")
+    assert not errors, errors
     b.close()

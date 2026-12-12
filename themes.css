@@ -24,7 +24,7 @@
 .covers img{position:absolute;width:100%;height:100%;object-fit:cover}
 .caption{height:24%;font-size:clamp(16px,5.3cqw,25px);padding:0 10px;z-index:4}
 .caption small{margin-top:4px;color:#59606a;font-size:14px}
-.lcd .transport{background:linear-gradient(#fafafa,#dce1e6);border-top:1px solid #bfc6ce}
+.lcd>.transport{background:linear-gradient(#fafafa,#dce1e6);border-top:1px solid #bfc6ce}
 .device-menu{overflow:auto}
 .device-menu button{display:flex;width:100%;justify-content:space-between;font-weight:bold;padding:11px 12px}
 .device-menu [aria-current=true]{background:linear-gradient(#56b4fd,#086ada);color:white}
@@ -44,8 +44,8 @@
 [data-theme=arcade] #device:before,[data-theme=arcade] #device:after{content:"";position:absolute;inset:0;z-index:-1}
 [data-theme=arcade] #device:before{background:url(arcade.webp) 32% 46%/auto max(144%,200cqw) no-repeat;filter:saturate(.6) contrast(1.13)}
 [data-theme=arcade] #device:after{background:repeating-linear-gradient(#14244713 0 1px,transparent 1px 3px),linear-gradient(0deg,#101835 1%,transparent 42%,#c9bbff30 70%,#1e254eac),linear-gradient(105deg,#c7f5eb,#5bc6cbd6 27%,transparent 55%,#89528255)}
-#device header{position:absolute;top:calc(6% + env(safe-area-inset-top));right:6%;font-size:12cqw;letter-spacing:-.07em;font-weight:1000;font-style:italic;transform:skew(-8deg);text-shadow:1px 3px 1px #384366,0 0 17px white;text-align:right}
-#device header small{display:block;font:700 2.5cqw monospace;letter-spacing:.13em}
+#device > header{position:absolute;top:calc(6% + env(safe-area-inset-top));right:6%;font-size:12cqw;letter-spacing:-.07em;font-weight:1000;font-style:italic;transform:skew(-8deg);text-shadow:1px 3px 1px #384366,0 0 17px white;text-align:right}
+#device > header small{display:block;font:700 2.5cqw monospace;letter-spacing:.13em}
 .badge{width:25cqw;aspect-ratio:1;position:absolute;top:calc(4% + env(safe-area-inset-top));left:-3%;border-radius:50%;background:conic-gradient(white,#89899a,#fff,#aab2bb,white);box-shadow:0 3px 6px #131c31,inset 0 0 4px white;display:grid;place-items:center}
 .badge i{width:70%;height:70%;border-radius:50%;background:radial-gradient(#555966 1px,#10121e 1.3px) 0 0/4px 4px;box-shadow:0 0 0 3px #f4f4f6,0 0 0 5px #656771,inset 0 0 12px black}
 .arc-links{width:100%;filter:drop-shadow(1px 3px 2px #1d273d);transform:skewY(-3deg)}
@@ -68,5 +68,99 @@ body:is([data-theme=ipod],[data-theme=arcade]) :is(.primary,.chip.selected,.add-
  .on-device #device{flex-direction:row}
  .lcd{height:93%;width:50%}.wheel{width:min(41%,80cqh)}
  .arc-links{margin-right:auto;width:57%}.arc-links button{height:10cqh;font-size:3cqh}
- #device footer{width:48%;right:3%}#device header{font-size:7cqw}.badge{display:none}
+ #device footer{width:48%;right:3%}#device > header{font-size:7cqw}.badge{display:none}
 }
+
+/* Classic LCD pages */
+.pod-pages,.lcd.inside .display,.lcd.overlay>.transport{display:none}
+.lcd.inside .pod-pages{display:block;position:relative;min-height:0;flex:1;background:white;overflow:hidden;color-scheme:light;--green:#0068bf;--muted:#526278;--gutter:10px;--panel:#edf2f8;--bg:white;font-size:14px;user-select:text;-webkit-user-select:text}
+#device .pod-pages :is(.view:not([hidden]),dialog[open]){
+ display:block;position:absolute;inset:0;width:100%;height:100%;max-height:none;max-width:none;
+ margin:0;padding:0 0 12px;color:#152233;background:white;overflow:auto;overscroll-behavior:contain
+}
+#device .pod-pages #studio[open]{z-index:10;padding:10px 12px 24px}
+#device .pod-pages #now[open]{z-index:6;padding:0}
+#device .pod-pages :is(.page-top,.avatar,.track-header .back,.track-header h1,#find-music>h2,#studio>h2:first-of-type){display:none}
+#device .pod-pages :is(.top,.track-header,.library-chips,.section-title,h3,.artist-bar){padding:6px 9px;margin:0;background:linear-gradient(#f2f6fb,#c6d1de)!important;color:#25364d;font-size:14px;font-weight:bold;border-block:1px solid #aeb9c7;text-shadow:0 1px white}
+#device .pod-pages .track-header{justify-content:end}
+#device .pod-pages .section{margin:0 0 6px}
+#device .pod-pages .tracks{padding:0}
+#device .pod-pages :is(.track,.library-row,.artist-row,.cat-row,.q){background:white;color:#182433;padding:5px 9px;min-height:45px;border-radius:0;border-bottom:1px solid #d5deeb;margin:0;gap:7px}
+#device .pod-pages :is(.track,.library-row,.artist-row,.cat-row,.q):nth-child(even){background:#eff5fc}
+#device .pod-pages :is(.track-open,.library-row){gap:8px}
+#device .pod-pages .cover{width:36px;height:36px;border-radius:2px}
+#device .pod-pages .track-text strong{font-weight:bold;font-size:14px;margin-bottom:1px}
+#device .pod-pages :is(small,p,label,.subnote,.empty,.notice,.message,.file-note,.muted,.times,.meta span){color:#475972;font-size:13px;line-height:1.35}
+#device .pod-pages :is(a,.text-link,.eyebrow,.track-action.on){color:#0763b1!important}
+#device .pod-pages svg{pointer-events:none}
+#device .pod-pages :is(input:not([type=checkbox],[type=range],[type=file]),select,.search-field,#newlist){border-radius:7px;background:#fff;border:1px solid #9aabbd;box-shadow:inset 0 2px 3px #142c4a24;color:#192432;padding:8px;max-width:100%;font-size:16px}
+#device .pod-pages .search-field{margin:8px;min-height:38px;padding:0 9px}
+#device .pod-pages #search-input{border:0;box-shadow:none;padding-inline:0}
+#device .pod-pages :is(input,select){max-width:100%;accent-color:#2585e9}
+#device .pod-pages :is(.search-grid,.release-grid){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:8px;margin:0}
+#device .pod-pages .release-tile{text-align:left;color:#142137;padding:0}
+#device .pod-pages :is(.cat-art,.category,.intro,.artist-head,.artist-panel,.queue-row){background:linear-gradient(150deg,#f3f6fb,#cddaea)!important;color:#172e47;border-radius:4px;padding:9px}
+#device .pod-pages .category{height:60px;font-size:14px}
+#device .pod-pages :is(.catalog-actions button,.secondary-btn,.chip,.sheet button,.get,.toggle-artist,.artist-add,.add-button,.round,.cat-tabs button,.primary,summary){
+ color:#1e3551;background:linear-gradient(white,#e3eaf3 48%,#ccd6e3 50%,#f1f6fc);border:1px solid #9baabc;box-shadow:0 1px 1px #17294322;border-radius:6px;font-size:13px;padding:8px 10px;font-weight:bold;margin:2px
+}
+#device .pod-pages :is(.chip.selected,.primary,.add-button,.play,[aria-pressed=true]:not(#fav,#dislike),.pod-focus,.track:has(.pod-focus),.track:active,.library-row:active,.cat-row:active){
+ color:white!important;background:linear-gradient(#64bcfb,#3189df 50%,#0765cb 51%,#1685ed)!important;border-color:#0960bf;text-shadow:0 -1px #155488
+}
+#device .pod-pages .pod-focus{outline:2px solid #0864bc;outline-offset:-2px;border-radius:3px}
+#device .pod-pages .pod-focus *{color:white!important}
+#device .pod-pages .theme-picker button{min-width:0;margin:0;padding:3px 3px 7px}
+#device .pod-pages #studio>button:first-child{position:sticky;top:0;z-index:2;margin:0 0 6px 8px}
+#device .pod-pages #studio h3{margin:0 -12px 10px;padding:9px 12px}
+#device .pod-pages #studio h3:first-of-type{margin-top:-10px}
+#device .pod-pages #studio label{margin:10px 0}
+#device .pod-pages #curve{stroke:#8999ae;background:#e8f0fa}
+#device .pod-pages #curve polyline{stroke:#1d73c7}
+#device .pod-pages .link-form{background:none;padding:6px}
+#device .pod-pages #catalog-form{display:flex;gap:4px}
+#device .pod-pages #query{min-width:0;flex:1}
+#device .pod-pages #now:before{display:none}
+#device #now .deck{display:grid;grid-template-columns:40% 1fr;grid-template-rows:auto 1fr auto auto;gap:2px 12px;padding:0 12px;background:linear-gradient(#fff 60%,#e0e8f0)}
+#device #now .deck>:is(.bar,div:nth-child(4)){grid-column:1/-1;width:100%;margin:0}
+#device #now .artbox{width:100%;margin:0;box-shadow:1px 3px 6px #0004;border-radius:1px;transform:perspective(350px) rotateY(12deg);background:repeating-radial-gradient(circle,#415573 0 12%,#162740 13% 14%,#314460 15% 16%)}
+#device #now .meta{text-align:left}
+#device #now .meta strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;font-size:18px;letter-spacing:-.3px}
+#device #now .deck button{color:#334963;min-width:38px;min-height:38px}
+#device #now .deck .transport{width:100%;margin:3px 0 0}
+#device #now .deck #toggle{background:linear-gradient(white,#b7c9dc);border:1px solid #8a9db4;width:44px;height:44px}
+#device #now [aria-pressed=true]{color:#0671e1}
+#device #now #seek{background:linear-gradient(to right,#2492f9 var(--played),#b8c5d3 var(--played)) center/100% 9px no-repeat}
+#device #seek::-webkit-slider-thumb{background:#0966ba}
+#device #now-error{color:#b12a2a}
+#device .lcd>.transport button{min-width:40px;padding-inline:9px}
+#device .lcd>.transport [data-do=full]{min-width:0}
+@media (prefers-reduced-motion:no-preference){
+ .pod-pages .view:not([hidden]),.pod-pages dialog[open]{animation:pod-slide .18s ease-out}
+ @keyframes pod-slide{from{transform:translateX(12%)}}
+}
+#device .pod-pages input.pod-adjust{accent-color:#e28312;outline:3px solid #efa039}
+#device .pod-pages .library-row .cover{flex:none}
+#device .pod-pages .section-title h2{font-size:15px;margin:0}
+#device .pod-pages :is(.search-artist,.field,.url){height:40px}
+#device .pod-pages #studio .q{width:100%;margin:0;text-align:left}
+#device .pod-pages #studio .cat-row{width:100%;margin:0}
+#device .pod-pages #studio #curve{border-radius:6px}
+#device .pod-pages .artist-head :is(h1,h2,strong){color:#152233;text-shadow:none}
+#device .pod-pages .artist-head h1{font-size:23px}
+#device .pod-pages .artist-head{min-height:110px}
+#device .pod-pages .external{color:#0862bb}
+#device .pod-pages input::placeholder{color:#647487}
+#device .pod-pages #query{font-size:16px}
+#device .pod-pages #studio input[type=file]{font-size:12px}
+#device .pod-pages .deck .transport button{height:42px}
+#device .pod-pages .deck .transport button svg{width:23px;height:23px}
+#device .pod-pages .deck .transport #toggle svg{width:26px;height:26px}
+@media(max-height:680px){
+ #device .pod-pages #now .deck{grid-template-columns:31% 1fr;gap:0 10px}
+ #device .pod-pages #now .meta strong{-webkit-line-clamp:2;font-size:16px}
+ #device .pod-pages #now .bar button{height:33px;min-height:33px}
+ #device .pod-pages #now .deck #toggle{width:39px;height:39px}
+}
+#device .pod-pages > [inert]{visibility:hidden}
+#device .pod-pages .view .artist-head .actions{display:flex;flex-wrap:wrap;gap:4px}
+#device .pod-pages .view .artist-head .actions button{min-height:36px}
