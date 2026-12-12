@@ -202,4 +202,45 @@ with sync_playwright() as p:
     assert page.evaluate("!audio.paused")
     page.reload()
     page.wait_for_function("authenticated && state.options.lists?.length")
+    page.click("#search-view .avatar")
+    page.click("[data-theme-id=ipod]")
+    page.click(".wheel [data-do=ok]")
+    assert page.inner_text(".status b") == "Album"
+    page.click(".wheel [data-do=back]")
+    page.click(".wheel [data-do=menu]")
+    page.click("[data-do=songs]")
+    first = page.inner_text(".caption strong")
+    ring = page.locator(".wheel").bounding_box()
+
+    def turn(start, direction):
+        for i in range(9):
+            angle = start + direction * i * 0.08
+            page.mouse.move(
+                ring["x"] + ring["width"] * (0.5 + 0.37 * math.cos(angle)),
+                ring["y"] + ring["height"] * (0.5 + 0.37 * math.sin(angle)),
+            )
+            if not i:
+                page.mouse.down()
+        page.mouse.up()
+
+    turn(math.pi - 0.1, 1)
+    assert page.inner_text(".caption strong") != first
+    turn(0, -1)
+    assert page.inner_text(".caption strong") == first
+    page.click(".wheel [data-do=ok]")
+    page.wait_for_function("!audio.paused && audio.currentTime > 0")
+    src = page.evaluate("audio.src")
+    page.click(".wheel [data-do=create]")
+    page.click("nav [data-page=home]")
+    page.click(".wheel [data-do=settings]")
+    page.click("[data-theme-id=arcade]")
+    page.click(".arc-links [data-do=library]")
+    assert page.evaluate("!audio.paused") and page.evaluate("audio.src") == src
+    page.click("nav [data-page=home]")
+    page.evaluate("write")
+    page.reload()
+    page.wait_for_selector(".arc-links")
+    page.click(".arc-links [data-do=settings]")
+    page.click("[data-theme-id=green]")
+    assert page.is_visible("#home-view .avatar")
     b.close()

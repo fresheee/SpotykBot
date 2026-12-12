@@ -115,7 +115,7 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 #catalog-results h3{margin:20px 0 12px;font-size:17px}
 #catalog-results .more{margin-top:12px}
 #find-music .unavailable{font-size:12px;margin:12px 0}
-</style></head>
+</style><link rel="stylesheet" href="/themes.css"></head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><defs>
 <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.4 12 3l9 7.4V21h-6v-7H9v7H3z" fill="none" stroke="currentColor" stroke-linejoin="round"/></symbol>
@@ -225,8 +225,8 @@ function renderDetail(){const a=byArtist(selectedArtist);if(!a)return;const ts=t
 function renderLibrary(){let out=libraryFilter==='all'?collections():'';if(libraryFilter!=='artists'&&libraryFilter!=='albums')out+=`<button class="library-row" data-page="liked"><span class="cover liked-cover">${icon('heart')}</span><span><strong>Любимые треки</strong><small>Плейлист · ${liked().length} треков</small></span></button>`;if(['all','albums'].includes(libraryFilter))out+=libraryAlbums()||(libraryFilter==='albums'?'<p class="empty">Альбомов пока нет.</p>':'');if(['all','tracks'].includes(libraryFilter))out+=section('Все треки',tracks().length?tracks().map(t=>row(t)).join(''):'<p class="empty">Отправь музыку боту.</p>');if(['all','artists'].includes(libraryFilter))out+=`<div class="artist-list">${followed().map(artistRow).join('')}</div>`;$('#library-content').innerHTML=out;$('#liked-content').innerHTML=liked().length?liked().map(t=>row(t)).join(''):'<p class="empty">Нажми сердечко рядом с треком, чтобы добавить его сюда.</p>';$('#liked-play').disabled=!liked().length}
 function renderSearch(){const q=norm($('#search-input').value);let a=artists().filter(a=>!q||norm(a.name).includes(q)),t=tracks().filter(t=>q&&norm(t.title+' '+t.artists.join(' ')).includes(q));$('#search-results').innerHTML=section('Исполнители',`<div class="artist-list">${a.length?a.map(artistRow).join(''):'<p class="muted">Не найдено.</p>'}</div>`)+(q?section('Треки',t.length?t.map(t=>row(t)).join(''):'<p class="empty">Нет в облачной медиатеке.</p>'):'')+`<div class="artist-panel"><a class="text-link" target="_blank" rel="noopener" href="${esc(q?L+'/search?q='+encodeURIComponent(q):L+'/search')}">Искать в SoundCloud ↗</a></div>`}
 function renderQueue(){$('#queue-list').innerHTML=state.tracks.length?state.tracks.map(t=>row(t,true)).join(''):'<p class="muted">Пока пусто.</p>'}
-function render(){if(activeTrack)ratings();renderHome();renderArtists();renderLibrary();renderSearch();renderQueue();if(selectedArtist)renderDetail()}
-const pages=['home','artists','artist','search','library','liked','create'];function showPage(p,hash=true){if(!pages.includes(p)||p==='artist'&&!selectedArtist)p='home';current=p;pages.forEach(x=>$('#'+x+'-view').hidden=x!==p);let active=['artist','artists'].includes(p)?'home':p==='liked'?'library':p;$$('.nav-btn').forEach(b=>b.dataset.page===active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(hash&&location.hash!=='#'+p)location.hash=p;render()}
+function render(){if(activeTrack)ratings();renderHome();renderArtists();renderLibrary();renderSearch();renderQueue();if(selectedArtist)renderDetail();themes.render()}
+const pages=['home','artists','artist','search','library','liked','create'];function showPage(p,hash=true){const feed=p==='feed';if(feed)p='home';if(!pages.includes(p)||p==='artist'&&!selectedArtist)p='home';current=feed?"feed":p;pages.forEach(x=>$('#'+x+'-view').hidden=x!==p);let active=['artist','artists'].includes(p)?'home':p==='liked'?'library':p;$$('.nav-btn').forEach(b=>b.dataset.page===active?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));if(hash&&location.hash!=='#'+current)location.hash=current;render()}
 let activeTrack=null, playbackQueue=[], generation=0;
 function availableQueue(){if(current==='liked')return liked();if(current==='artist')return tracks().filter(t=>match(t,selectedArtist));if(current==='home')return tracks().filter(t=>!(state.options.dislikes||[]).includes(t.id)&&(state.options.discover||state.follow.some(id=>match(t,id))));if(current==='search'){const q=norm($('#search-input').value);return tracks().filter(t=>norm(t.title+' '+t.artists.join(' ')).includes(q))}return tracks()}
 function nextTrack(){const i=playbackQueue.findIndex(t=>t.id===activeTrack?.id);return playbackQueue[i+1]||(repeat===1?playbackQueue[0]:null)}
@@ -251,4 +251,4 @@ $('#enter').onsubmit=async e=>{
  try{await api('/api/auth',{code:$('#code').value});$('#code').value='';await connect()}
  catch(err){authenticated=false;$('#reason').textContent=err.message}
 }
-</script><script src="/studio.js"></script><script src="/catalog.js"></script><script>boot()</script></body></html>
+</script><script src="/studio.js"></script><script src="/catalog.js"></script><script src="/themes.js"></script><script>boot()</script></body></html>

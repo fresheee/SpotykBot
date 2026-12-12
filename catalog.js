@@ -5,7 +5,7 @@ const musicName=t=>t.artist+' — '+t.title
 const tile=(r,i,action)=>`<button class="release-tile" data-${action}="${i}">${coverFor(r.art)}<b>${esc(r.title)}</b><small>${esc(r.artist)} · ${esc(r.source)}${r.count?' · '+Number(r.count):''}</small></button>`
 const releaseHeader=r=>`<div class="release-head">${coverFor(r.art)}<h2>${esc(r.title)}</h2><p>${esc(r.artist)} · ${esc(r.source)}</p></div>`
 let releases=[]
-function libraryAlbums(){
+function groupedAlbums(){
  const groups=new Map()
  for(const t of tracks()){
   if(!t.album)continue
@@ -16,8 +16,12 @@ function libraryAlbums(){
   r.art ||= t.artwork
   r.count=r.tracks.length
  }
- releases=[...groups.values()]
- for(const r of releases)r.tracks.sort((a,b)=>(a.position||9999)-(b.position||9999))
+ const albums=[...groups.values()]
+ for(const r of albums)r.tracks.sort((a,b)=>(a.position||9999)-(b.position||9999))
+ return albums
+}
+function libraryAlbums(){
+ releases=groupedAlbums()
  return releases.length?section('Альбомы','<div class="release-grid">'+releases.map((r,i)=>tile(r,i,'localalbum')).join('')+'</div>'):''
 }
 function localRelease(r){
