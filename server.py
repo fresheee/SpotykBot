@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
+import catalog
 import requests
 from mutagen import File as AudioFile
 
@@ -94,7 +95,16 @@ def init():
         for sql in schema.split(";"):
             if sql.strip():
                 execute(c, sql)
-        columns = ["duration INTEGER DEFAULT 0", "cover TEXT", "added BIGINT DEFAULT 0"]
+        columns = [
+            "duration INTEGER DEFAULT 0",
+            "cover TEXT",
+            "added BIGINT DEFAULT 0",
+            "digest TEXT",
+            "position_no INTEGER DEFAULT 0",
+            "release_key TEXT",
+            "art_url TEXT",
+            "source_page TEXT",
+        ]
         for field in columns:
             if DATABASE:
                 execute(c, "ALTER TABLE tracks ADD COLUMN IF NOT EXISTS " + field)
@@ -189,7 +199,7 @@ def restore(data):
         or data.get("version") != 1
     ):
         raise ValueError()
-    fields = "id,unique_id,file_id,title,artist,album,size,message_id,hidden,duration,cover,added"
+    fields = "id,unique_id,file_id,title,artist,album,size,message_id,hidden,duration,cover,added,digest,position_no,release_key,art_url,source_page"
     with LOCK, conn() as c:
         if (
             execute(c, "SELECT id FROM tracks LIMIT 1").fetchone()
@@ -199,8 +209,10 @@ def restore(data):
         for row in reversed(data["tracks"]):
             execute(
                 c,
-                "INSERT INTO tracks(" + fields + ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                tuple(row[k] for k in fields.split(",")),
+                "INSERT INTO tracks("
+                + fields
+                + ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                tuple(row.get(k) for k in fields.split(",")),
             )
         if data["prefs"]:
             execute(
@@ -280,7 +292,12 @@ def spotify_url(raw):
 def enqueue(raw, follow=True):
     if not CHANNEL:
         raise ValueError("Сначала настрой CHANNEL_ID.")
-    url = spotify_url(raw)
+    return queue_job(spotify_url(raw), follow)
+
+
+def queue_job(url, follow):
+    if not CHANNEL:
+        raise ValueError("Сначала настрой CHANNEL_ID.")
     jid = secrets.token_hex(12)
     with LOCK, conn() as c:
         if (
@@ -420,12 +437,104 @@ def download_audio(url, td):
         raise RuntimeError(reason + " Можно отправить разрешённый MP3 до 20 МБ боту.")
 
 
+def catalog_worker(jid, items, follow):
+    saved = existing = 0
+    failed = []
+    for i, item in enumerate(items, 1):
+        if cancelled(jid):
+            return
+        job_status(
+            jid,
+            "running",
+            f"{i}/{len(items)} · {item['artist']} — {item['title']} · добавлено {saved}",
+        )
+        try:
+            with tempfile.TemporaryDirectory(prefix="spotyk-") as td:
+                path = catalog.fetch_audio(item, td)
+                if cancelled(jid):
+                    return
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                with conn() as c:
+                    known = execute(
+                        c, "SELECT id FROM tracks WHERE digest=?", (digest,)
+                    ).fetchone()
+                    if known:
+                        execute(
+                            c, "UPDATE tracks SET hidden=0 WHERE id=?", (known["id"],)
+                        )
+                        existing += 1
+                        continue
+                with path.open("rb") as stream:
+                    posted = tg(
+                        "sendAudio",
+                        {
+                            "chat_id": CHANNEL,
+                            "performer": item["artist"],
+                            "title": item["title"],
+                            "caption": (
+                                item["source"]
+                                + " · "
+                                + item["page"]
+                                + " "
+                                + item.get("license", "")
+                            )[:950],
+                        },
+                        files={"audio": ("track.mp3", stream, "audio/mpeg")},
+                        timeout=120,
+                    )
+                posted["audio"].update(performer=item["artist"], title=item["title"])
+                register_audio(posted, item.get("album", ""), follow)
+                uid = posted["audio"]["file_unique_id"]
+                with conn() as c:
+                    execute(
+                        c,
+                        "UPDATE tracks SET digest=?,position_no=?,release_key=?,art_url=?,source_page=? WHERE unique_id=?",
+                        (
+                            digest,
+                            item.get("position", 0),
+                            item.get("release", ""),
+                            item.get("art", ""),
+                            item["page"],
+                            uid,
+                        ),
+                    )
+                    execute(
+                        c,
+                        "INSERT INTO uploads VALUES(?,?) ON CONFLICT DO NOTHING",
+                        (digest, uid),
+                    )
+                saved += 1
+        except Exception as e:
+            reason = "файл недоступен"
+            if isinstance(e, RuntimeError):
+                reason = "ошибка Telegram"
+            elif isinstance(e, ValueError) and str(e) in (
+                "Больше 20 МБ",
+                "Неподдерживаемый файл",
+            ):
+                reason = str(e)
+            elif isinstance(e, subprocess.SubprocessError):
+                reason = "ошибка конвертации"
+            failed.append(item["title"][:45] + " (" + reason + ")")
+            logging.warning("catalog import: %s %s", item["source"], type(e).__name__)
+    if cancelled(jid):
+        return
+    detail = f"Добавлено {saved} из {len(items)} · уже есть {existing}."
+    if failed:
+        detail += " Пропущено: " + ", ".join(failed)
+    job_status(jid, "error" if failed else "done", detail)
+    say(OWNER, detail[:4000])
+
+
 def worker():
     while True:
         jid, url, follow = JOBS.get()
         done = skipped = duplicates = 0
         try:
             if cancelled(jid):
+                continue
+            if url.startswith("catalog:"):
+                catalog_worker(jid, json.loads(url[8:]), follow)
                 continue
             job_status(jid, "running", "spotDL обрабатывает ссылку")
             with tempfile.TemporaryDirectory(prefix="music-import-") as td:
@@ -872,6 +981,30 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if not self.authed():
                 return self.reply(401, {"error": "Нужна авторизация Telegram."})
+            if self.path in ("/api/catalog", "/api/album", "/api/acquire"):
+                try:
+                    if self.path == "/api/catalog":
+                        return self.reply(200, catalog.search(d.get("query", "")))
+                    if self.path == "/api/album":
+                        return self.reply(200, catalog.album(d["key"]))
+                    if d.get("authorized") is not True:
+                        raise ValueError("Подтверди разрешение на скачивание.")
+                    items = catalog.payload(d["key"])
+                    return self.reply(
+                        202,
+                        {
+                            "id": queue_job(
+                                "catalog:" + json.dumps(items, ensure_ascii=False),
+                                bool(d.get("follow")),
+                            )
+                        },
+                    )
+                except ValueError as e:
+                    return self.reply(400, {"error": str(e)[:160]})
+                except (KeyError, requests.RequestException):
+                    return self.reply(
+                        502, {"error": "Источник недоступен. Повтори поиск позже."}
+                    )
             if self.path in ("/api/cancel", "/api/retry"):
                 with conn() as c:
                     row = execute(
@@ -888,7 +1021,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, {"ok": True})
                 if row["status"] not in ("error", "cancelled"):
                     raise ValueError()
-                return self.reply(202, {"id": enqueue(row["url"], row["follow"])})
+                return self.reply(202, {"id": queue_job(row["url"], row["follow"])})
             if self.path == "/api/restore":
                 try:
                     restore(d)
@@ -946,7 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.7.2"})
+            return self.reply(200, {"ok": True, "version": "0.8.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
@@ -954,6 +1087,7 @@ class Handler(BaseHTTPRequestHandler):
                 "manifest.webmanifest",
                 "application/manifest+json",
             ),
+            "/catalog.js": ("catalog.js", "text/javascript"),
             "/studio.js": ("studio.js", "text/javascript"),
         }
         if path in assets:
@@ -992,7 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
             with conn() as c:
                 rows = execute(
                     c,
-                    "SELECT id,title,artist,album,duration,cover FROM tracks WHERE hidden=0 ORDER BY added DESC"
+                    "SELECT id,title,artist,album,duration,cover,digest,position_no,release_key,art_url,source_page FROM tracks WHERE hidden=0 ORDER BY added DESC"
                     + ("" if DATABASE else ",rowid DESC"),
                 ).fetchall()
             return self.reply(
@@ -1006,7 +1140,12 @@ class Handler(BaseHTTPRequestHandler):
                             "album": r["album"],
                             "type": "cloud",
                             "duration": r["duration"],
-                            "artwork": "/cover/" + r["id"] if r["cover"] else "",
+                            "artwork": "/cover/" + r["id"]
+                            if r["cover"]
+                            else (r["art_url"] or ""),
+                            "position": r["position_no"] or 0,
+                            "release": r["release_key"] or "",
+                            "sourcePage": r["source_page"] or "",
                         }
                         for r in rows
                     ],

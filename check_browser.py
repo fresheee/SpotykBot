@@ -83,7 +83,61 @@ with sync_playwright() as p:
     print(page.evaluate("[graph.filters.length,sound().bands,graph.ctx.state]"))
     page.click("#studio button")
     page.click("nav [data-page=create]")
-    page.click("#newlist")
+    page.route(
+        "**/api/catalog",
+        lambda r: r.fulfill(
+            json={
+                "tracks": [
+                    {
+                        "artist": "Маяк",
+                        "title": "Песня",
+                        "key": "demo",
+                        "download": True,
+                        "source": "Audius",
+                        "page": "https://audius.co/",
+                    }
+                ],
+                "albums": [
+                    {
+                        "title": "Альбом",
+                        "artist": "Маяк",
+                        "key": "b",
+                        "source": "Apple Music",
+                    }
+                ],
+                "failed": [],
+            }
+        ),
+    )
+    page.route(
+        "**/api/album",
+        lambda r: r.fulfill(
+            json={
+                "count": 1,
+                "tracks": [
+                    {
+                        "artist": "Маяк",
+                        "title": "Трек",
+                        "download": False,
+                        "source": "Apple Music",
+                        "page": "https://music.apple.com/",
+                    }
+                ],
+                "download": False,
+            }
+        ),
+    )
+    page.fill("#query", "Маяк")
+    page.click("#catalog-form button")
+    page.click("[data-grab]")
+    assert page.locator("#accept input[required]").count() == 1
+    page.click("#studio button")
+    page.click("[data-cat=albums]")
+    page.click("[data-release]")
+    page.wait_for_selector("#studio [data-find]")
+    assert page.locator("#all-songs").count() == 0
+    page.click("#studio button")
+    page.click(".catalog-actions button:last-child")
     page.fill("#listname", "Test")
     page.check("#studio input[type=checkbox]")
     page.click("#commit")

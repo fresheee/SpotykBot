@@ -18,6 +18,107 @@ import server as s
 
 
 class Tests(unittest.TestCase):
+    def test_selection_restrictions(self):
+        c = s.catalog
+        for url in [
+            "https://archive.org.example.com/a",
+            "http://archive.org/a",
+            "https://user@archive.org/a",
+            "https://localhost/a",
+            "https://archive.org:9000/a",
+        ]:
+            self.assertFalse(c.safe(url, c.IA))
+        row = c.record(
+            c.AM,
+            "Singer",
+            "Song",
+            "https://music.apple.com",
+            "https://archive.org/song.mp3",
+        )
+        with self.assertRaises(ValueError):
+            c.payload(c.remember(row)["key"])
+        with self.assertRaises(ValueError):
+            c.payload("https://archive.org/test")
+        allowed = c.record(c.IA, "Artist", "Title", "", "https://archive.org/test.mp3")
+        public = c.remember(allowed)
+        self.assertNotIn("media", public)
+        self.assertEqual(c.payload(public["key"]), [allowed])
+        with patch.object(c.time, "monotonic", return_value=time.monotonic() + 3600):
+            with self.assertRaises(ValueError):
+                c.payload(public["key"])
+
+    def test_archive_album(self):
+        c = s.catalog
+        meta = {
+            "metadata": {"licenseurl": "https://creativecommons.org/licenses/by/4.0/"},
+            "files": [
+                {"name": str(i) + ".mp3", "size": "3000", "track": str(i)}
+                for i in [3, 1, 2]
+            ],
+        }
+        release = c.record(
+            c.IA,
+            "Artist",
+            "EP",
+            "https://archive.org/details/test",
+            kind="album",
+            ref="test",
+            art="",
+        )
+        with patch.object(c, "get", return_value=meta):
+            data = c.album(c.remember(release)["key"])
+            self.assertEqual([row["title"] for row in data["tracks"]], ["1", "2", "3"])
+            self.assertEqual(len(c.payload(data["key"])), 3)
+            meta["files"][0]["size"] = str(c.LIMIT + 1)
+            blocked = c.album(c.remember(release)["key"])
+            self.assertFalse(blocked["download"])
+            with self.assertRaises(ValueError):
+                c.payload(blocked["key"])
+            meta["metadata"].clear()
+            self.assertEqual(c.archive_tracks(release), [])
+
+    def test_catalog_duplicates(self):
+        c = s.catalog
+        item = c.record(
+            c.IA,
+            "Artist",
+            "Song",
+            "https://archive.org/details/test",
+            "https://archive.org/test.mp3",
+            album="EP",
+            position=4,
+            release="ia:test",
+        )
+        path = Path(TEMP.name) / "test.mp3"
+        path.write_bytes(b"audio")
+        posted = {
+            "audio": {
+                "file_unique_id": "audio1",
+                "file_id": "telegram1",
+                "file_size": 5,
+            }
+        }
+        with (
+            patch.object(c, "fetch_audio", return_value=path),
+            patch.object(s, "cancelled", return_value=False),
+            patch.object(s, "say"),
+            patch.object(s, "tg", return_value=posted) as tg,
+        ):
+            s.catalog_worker("1", [item, item], False)
+            tg.assert_called_once()
+        with s.conn() as db:
+            row = db.execute(
+                "SELECT title,artist,album,position_no,release_key FROM tracks"
+            ).fetchone()
+            self.assertEqual(tuple(row), ("Song", "Artist", "EP", 4, "ia:test"))
+
+    def test_provider_failure(self):
+        c = s.catalog
+        with patch.object(c, "get", side_effect=s.requests.ConnectionError):
+            data = c.search("Artist")
+            self.assertIn(c.AU, data["failed"])
+            self.assertEqual(data["tracks"], [])
+
     def test_import_preflight_recovery(self):
         providers = []
 
@@ -130,7 +231,7 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.7.2"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.8.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
