@@ -436,9 +436,7 @@ def import_list(m, text):
 IMPORT_LOCK = threading.Lock()
 
 
-def add_soundcloud(key, authorized, profile="owner"):
-    if authorized is not True:
-        raise sc.Issue("Подтверди разрешение на скачивание.")
+def add_soundcloud(key, profile="owner"):
     if not CHANNEL or not TOKEN:
         raise sc.Issue("Telegram-канал ещё не подключён.")
     row = sc.selected(key)
@@ -774,9 +772,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ("/api/sc/search", "/api/sc/add"):
                 try:
                     if self.path == "/api/sc/search":
-                        result = {"tracks": sc.lookup(d.get("query"))}
+                        result = sc.search(d.get("query"), d.get("kind", "tracks"))
                     else:
-                        result = {"id": add_soundcloud(d.get("key"), d.get("authorized"), self.profile)}
+                        result = {"id": add_soundcloud(d.get("key"), self.profile)}
                 except sc.Issue as err:
                     return self.reply(400, {"error": str(err)})
                 except subprocess.TimeoutExpired:
@@ -815,12 +813,28 @@ class Handler(BaseHTTPRequestHandler):
                         p["options"].pop(field, None)
                     save_preferences(p, self.profile)
                 return self.reply(200, {"ok": True})
-            if self.path == "/api/remove":
+            if self.path in ("/api/remove", "/api/undo"):
+                tid = d.get("id")
+                if not isinstance(tid, str):
+                    raise ValueError()
                 with conn() as c:
-                    execute(c, "DELETE FROM library WHERE profile=? AND track=?", (self.profile, d.get("id")))
-                    if self.profile == "owner":
-                        execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (d.get("id"),))
-                return self.reply(200, {"ok": True})
+                    if self.path == "/api/remove":
+                        deleted = execute(c, "DELETE FROM library WHERE profile=? AND track=?",
+                                          (self.profile, tid))
+                        if not deleted.rowcount:
+                            return self.reply(404, {"error": "Трек уже удалён."})
+                        if self.profile == "owner":
+                            execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (tid,))
+                        expiry = int(time.time()) + 30
+                    else:
+                        expiry = int(d.get("expiry", 0))
+                    signature = hmac.new(TOKEN.encode(), f"undo:{self.profile}:{tid}:{expiry}".encode(),
+                                         hashlib.sha256).hexdigest()
+                    if self.path == "/api/undo":
+                        if expiry < time.time() or not hmac.compare_digest(signature, str(d.get("signature"))):
+                            return self.reply(403, {"error": "Время отмены истекло."})
+                        attach(c, self.profile, tid)
+                return self.reply(200, {"expiry": expiry, "signature": signature})
             self.reply(404, {"error": "Не найдено"})
         except (ValueError, TypeError, AttributeError):
             self.reply(
@@ -835,7 +849,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.14.0"})
+            return self.reply(200, {"ok": True, "version": "0.15.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),

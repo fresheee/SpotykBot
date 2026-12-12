@@ -52,7 +52,7 @@ function playlist(i,addId){
  if(!name)return $("#listname").focus()
  const ids=$$('#studio input:checked').map(el=>el.value)
  const updated=[...(state.options.lists||[])]
- updated[i??updated.length]={name,ids}
+ updated[i??updated.length]={...l,name,ids}
  state.options.lists=updated;save();render();sheet.close();showPage('library')
  }
 }
@@ -64,14 +64,13 @@ const symbols={
  pause:'<path stroke-width="4.6" stroke-linecap="butt" d="M7.5 3v18M16.5 3v18"/>',
  forward:'<path fill="currentColor" d="M4 4 17 12 4 20Z"/><path stroke-width="3" d="M19 4v16"/>',
  fav:'<path d="M12 21C9 18 2 13 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-7 10-10 13Z"/>',
- dislike:'<circle cx="12" cy="12" r="10"/><path d="m5 5 14 14"/>',
  share:'<path d="M8 9H4v13h16V9h-4M12 15V2m-4 4 4-4 4 4"/>',
  queue:'<path d="M2 5h20M2 11h20M2 17h10"/><path fill="currentColor" d="M17 15v6l5-3Z"/>',
  devices:'<rect x="13" y="3" width="9" height="18" rx="1.5"/><path d="M9 4H2v13h7m-4 4h4m-2-4v4m9-14h3"/><circle cx="17.5" cy="15" r="2.5"/>'
 }
 symbols.prev='<g transform="translate(24 0) scale(-1 1)">'+symbols.forward+'</g>'
 const glyph=(name,fill=false)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+symbols[name]+'</svg>'
-for(const id of ['collapse','more','prev','forward','dislike','share'])$('#'+id).innerHTML=glyph(id)
+for(const id of ['collapse','more','prev','forward','share'])$('#'+id).innerHTML=glyph(id)
 $('#sc-next').innerHTML=glyph('forward')
 $('#collapse').onclick=()=>now.close()
 $('#expand-mini').onclick=full
@@ -115,17 +114,12 @@ function ratings(){
  const liked=state.likes.includes(activeTrack.id)
  $('#fav').innerHTML=glyph('fav',liked)
  $('#fav').setAttribute('aria-pressed',liked)
- $('#dislike').setAttribute('aria-pressed',(state.options.dislikes||[]).includes(activeTrack.id))
 }
-function rate(like){
- const id=activeTrack.id, likes=state.likes, dislikes=state.options.dislikes||[]
- const toggle=xs=>xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]
- state.likes=like?toggle(likes):likes.filter(x=>x!==id)
- state.options.dislikes=like?dislikes.filter(x=>x!==id):toggle(dislikes)
+$('#fav').onclick=()=>{
+ const id=activeTrack.id
+ state.likes=state.likes.includes(id)?state.likes.filter(x=>x!==id):[...state.likes,id]
  ratings();save();render()
 }
-$('#fav').onclick=()=>rate(true)
-$('#dislike').onclick=()=>rate(false)
 const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0')
 function updateProgress(){
  const duration=Number.isFinite(audio.duration)?audio.duration:activeTrack?.duration||0
@@ -212,7 +206,7 @@ function settings(){
  <button id="logout">Выйти</button>
  ${owner?`<p><a href="/api/backup" download>Скачать копию моей медиатеки</a></p>
  <label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>`:''}
- <p>Spotyk 0.14.0 · Тема сохраняется на этом устройстве.</p>`)
+ <p>Spotyk 0.15.0 · Тема сохраняется на этом устройстве.</p>`)
  if(owner)$('#manage-codes').onclick=manageCodes
  else $('#pair').onclick=async()=>{
   const target=$('#pair-command')

@@ -103,12 +103,10 @@ with sync_playwright() as p:
     page.route("**/api/sc/add", lambda r: r.fulfill(json={"id":"test"}))
     page.fill("#sc-query", "Test song")
     page.click("#sc-form button")
-    page.click(".sc-add")
-    assert "разрешение" in page.inner_text("#sc-progress")
-    page.check("#sc-rights input")
+    assert not page.locator("#sc-rights").count()
     with page.expect_request("**/api/sc/add") as request:
         page.click(".sc-add")
-    assert request.value.post_data_json == {"key":"choice","authorized":True,"profile":"owner"}
+    assert request.value.post_data_json == {"key":"choice","profile":"owner"}
     page.wait_for_selector("#sc-progress:text('в медиатеке')")
     page.click("#make-playlist")
     page.fill("#listname", "Test")
@@ -143,11 +141,7 @@ with sync_playwright() as p:
     page.click("#toggle")
     page.click("#fav")
     assert page.evaluate("state.likes.includes(activeTrack.id)")
-    page.click("#dislike")
-    assert page.evaluate(
-        "state.options.dislikes.includes(activeTrack.id) && !state.likes.includes(activeTrack.id)"
-    )
-    page.click("#dislike")
+    assert not page.locator("#dislike").count()
     page.click("#seek")
     page.wait_for_function("audio.currentTime>4")
     page.click("#more")
@@ -218,8 +212,36 @@ with sync_playwright() as p:
     assert page.get_attribute("body", "data-theme") == "green"
     assert page.is_visible("#home-view .avatar")
     page.click("nav [data-page=create]")
+    ids = page.evaluate("tracks().map(t=>t.id)")
+    def releases(route):
+        req = route.request.post_data_json
+        info = dict(kind=req["kind"], title="Sample", artist="Demo", art="",
+                    page="https://soundcloud.com/demo/sets/sample", count=2)
+        songs = [dict(key=tid, number=i, title=str(i), page="https://soundcloud.com/demo/"+tid,
+                      artist="Demo", seconds=120, art="", reason="") for i, tid in enumerate(ids, 1)]
+        route.fulfill(json={"collection":info,"tracks":songs} if req["query"] == info["page"] else {"sets":[info]})
+    page.route("**/api/sc/search", releases)
+    page.route("**/api/sc/add", lambda r: r.fulfill(json={"id":r.request.post_data_json["key"]}))
+    page.fill("#sc-query", "Sample")
+    page.click("#sc-tabs [data-kind=playlists]")
+    page.wait_for_selector(".sc-set")
+    page.click("#sc-tabs [data-kind=albums]")
+    page.wait_for_selector(".sc-set")
+    assert "2 трека" in page.inner_text(".sc-set")
+    page.click(".sc-set")
+    page.click("[data-batch]")
+    page.wait_for_function("!sending && state.options.albums?.[0]?.ids.length===2")
+    page.click("nav [data-page=search]")
+    page.fill("#search-input", "Sample")
+    page.click("#local-tabs [data-kind=albums]")
+    assert "2 трека" in page.inner_text("[data-found]")
+    page.click("nav [data-page=create]")
     assert page.locator("#queue-list .saved-track").count() == 2
-    page.once("dialog", lambda dialog: dialog.accept())
+    page.on("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#queue-list .saved-track").first.click()
+    page.wait_for_function("state.tracks.length===1")
+    page.click("#undo-track button")
+    page.wait_for_function("state.tracks.length===2")
     page.locator("#queue-list .saved-track").first.click()
     page.wait_for_function("state.tracks.length===1")
     page.evaluate("write")

@@ -77,25 +77,55 @@ def selected(key):
     return entry[1]
 
 
-def lookup(query):
+def collection(item):
+    art = item.artwork_url or ""
+    return {
+        "title": item.title[:200], "artist": item.user.username[:150],
+        "count": item.track_count, "page": canonical(item.permalink_url),
+        "kind": "albums" if item.is_album else "playlists",
+        "art": art if art.startswith("https://i1.sndcdn.com/") else "",
+    }
+
+
+def search(query, kind="tracks"):
     if not isinstance(query, str) or not 2 <= len(query.strip()) <= 500:
-        raise Issue("Введи название трека, исполнителя или ссылку.")
+        raise Issue("Введи название, исполнителя или ссылку.")
     query = query.strip()
     if "://" not in query:
-        return [choice(t) for t in islice(client().search_tracks(query, limit=7), 7) if t.public]
+        if kind not in ("tracks", "albums", "playlists"):
+            raise Issue("Неизвестная категория.")
+        sc = client()
+        if kind == "tracks":
+            return {"tracks": [choice(t) for t in islice(sc.search_tracks(query, limit=10), 10) if t.public]}
+        method = sc.search_albums if kind == "albums" else sc.search_playlists
+        rows = {}
+        for item in islice(method(query, limit=20), 20):
+            if item.public and item.track_count and item.is_album == (kind == "albums"):
+                rows[item.id] = collection(item)
+            if len(rows) == 10:
+                break
+        return {"sets": list(rows.values())}
+
     url = canonical(query, short=True)
     sc = client()
     result = sc.resolve(url)
     if result and result.kind == "track":
-        return [choice(result)]
+        return {"tracks": [choice(result)]}
     if not result or not getattr(result, "tracks", None) or not result.public:
         raise Issue("Трек или подборка недоступны.")
-    if result.track_count > 50:
-        raise Issue("В подборке больше 50 треков. Вставь ссылку на отдельную песню.")
+    info = collection(result)
     ids = [t.id for t in result.tracks]
-    tracks = {t.id: t for t in sc.get_tracks(ids)}
-    return [choice(tracks[i], result.title[:200], n, url)
-            for n, i in enumerate(ids, 1) if i in tracks and tracks[i].public]
+    tracks = {}
+    for offset in range(0, len(ids), 50):
+        tracks.update((t.id, t) for t in sc.get_tracks(ids[offset:offset+50]))
+    songs = []
+    for n, tid in enumerate(ids, 1):
+        track = tracks.get(tid)
+        if track and track.public:
+            row = choice(track)
+            row["number"] = n
+            songs.append(row)
+    return {"collection": info, "tracks": songs}
 
 
 def download(row, folder):

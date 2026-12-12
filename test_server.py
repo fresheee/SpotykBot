@@ -58,31 +58,29 @@ class Tests(unittest.TestCase):
         with patch.object(s.sc, "client") as client:
             client.return_value.search_tracks.return_value = [track]
             client.return_value.resolve.return_value = track
-            result = s.sc.lookup("Artist Demo")[0]
-            direct = s.sc.lookup(track.permalink_url + "?si=abc")[0]
+            result = s.sc.search("Artist Demo")["tracks"][0]
+            direct = s.sc.search(track.permalink_url + "?si=abc")["tracks"][0]
             self.assertEqual(result["page"], direct["page"])
-        with self.assertRaises(s.sc.Issue):
-            s.add_soundcloud(result["key"], False)
         path = Path(TEMP.name) / "demo.mp3"
         path.write_bytes(b"test")
         posted = {"audio": {"file_id": "file", "file_unique_id": "uid",
                             "file_size": 4, "title": "Demo", "performer": "Artist"}}
         with patch.object(s.sc, "download", return_value=path), patch.object(s, "tg", return_value=posted) as tg:
-            tid = s.add_soundcloud(result["key"], True)
+            tid = s.add_soundcloud(result["key"])
             self.assertEqual(tg.call_args.args[0], "sendAudio")
             self.assertEqual(tg.call_args.args[1]["chat_id"], s.CHANNEL)
             with s.conn() as c:
                 c.execute("UPDATE tracks SET hidden=1 WHERE id=?", (tid,))
-            self.assertEqual(s.add_soundcloud(direct["key"], True), tid)
+            self.assertEqual(s.add_soundcloud(direct["key"]), tid)
             tg.assert_called_once()
             with s.conn() as c:
                 self.assertEqual(c.execute("SELECT source_page FROM tracks WHERE hidden=0").fetchone()[0], result["page"])
 
     def test_sc_invalid_selection(self):
         with self.assertRaises(s.sc.Issue):
-            s.sc.lookup("https://example.org/song/title")
+            s.sc.search("https://example.org/song/title")
         with self.assertRaises(s.sc.Issue):
-            s.add_soundcloud("unknown", True)
+            s.add_soundcloud("unknown")
 
     def test_auth(self):
         d = {
@@ -140,7 +138,7 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.14.0"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.15.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
@@ -201,6 +199,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(prefs["options"]["lists"][0]["name"], "mix")
         self.assertNotIn("theme", prefs["options"])
         self.assertNotIn("history", library(b)["prefs"]["options"])
+        receipt = post("remove", a, id=tid).json()
+        self.assertEqual(post("undo", b, id=tid, **receipt).status_code, 403)
+        self.assertEqual(post("undo", a, id=tid, **receipt).status_code, 200)
         post("remove", a, id=tid)
         s.init()
         self.assertEqual(library(a)["tracks"], [])

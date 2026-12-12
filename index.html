@@ -35,8 +35,8 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 </style><script src="https://telegram.org/js/telegram-web-app.js"></script><style>#now{margin:auto;width:min(100%,640px);height:100vh;height:100dvh;max-width:100%;max-height:100dvh;padding:0;border:0;background:#251c18;color:white;isolation:isolate}
 #now::backdrop{background:#090909}
 #now::before{content:"";position:absolute;inset:0;background:linear-gradient(#1b0e10a8,#14100de0 66%,#28221feb),var(--cover,linear-gradient(125deg,#a44132,#413436 55%,#af8555)) center/cover;filter:blur(42px);transform:scale(1.3);z-index:-1}
-#now[open]{overflow:hidden;animation:rise .23s ease-out}
-@keyframes rise{from{transform:translateY(12%);opacity:.3}}
+#now[open]{overflow:hidden;animation:rise .48s cubic-bezier(.22,.75,.22,1)}
+@keyframes rise{from{transform:translateY(100%);opacity:.85}}
 #now .deck{height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;justify-content:safe space-evenly;padding:calc(env(safe-area-inset-top) + 1.8dvh) 6.5% calc(env(safe-area-inset-bottom) + 3.8dvh)}
 .deck>*{width:100%;flex:none;min-width:0}
 .deck .bar,.deck .transport,.deck .times,#player .mini{display:flex;align-items:center;justify-content:space-between}
@@ -119,7 +119,7 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 </defs></svg>
 <main class="app" aria-label="Моя музыка"><div id="connection" role="status" style="padding:8px 16px;color:#a7a7a7;font-size:12px">Telegram · подключение…</div>
 <section class="view" id="home-view"><header class="top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Главная</h1></header><div id="home-content"></div></section>
-<section class="view" id="search-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Поиск</h1></header><div class="search-field"><svg fill="none" stroke="currentColor" stroke-width="2"><use href="#search"/></svg><input id="search-input" type="search" placeholder="Поиск в твоей коллекции" autocomplete="off"></div><div id="search-results"></div></section>
+<section class="view" id="search-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Поиск</h1></header><div class="search-field"><svg fill="none" stroke="currentColor" stroke-width="2"><use href="#search"/></svg><input id="search-input" type="search" placeholder="Поиск в твоей коллекции" autocomplete="off"></div><div id="local-tabs" class="music-tabs"></div><div id="search-results"></div></section>
 <section class="view" id="library-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Моя медиатека</h1><button data-page="create" aria-label="Добавить трек">＋</button></header><div class="horizontal library-chips"><button class="chip selected" data-library="all">Все</button><button class="chip" data-library="tracks">Треки</button><button class="chip" data-library="albums">Альбомы</button><button class="chip" data-library="lists">Плейлисты</button></div><div id="library-content"></div></section>
 <section class="view track-view" id="liked-view" hidden><header class="track-header"><button class="round back" data-page="library" aria-label="Назад"><svg fill="none" stroke="currentColor"><use href="#back"/></svg></button><h1>Любимые треки</h1><button class="round play" id="liked-play" aria-label="Открыть первый трек"><svg><use href="#play"/></svg></button></header><div class="tracks" id="liked-content"></div></section>
 <section class="view" id="create-view" hidden><header class="top page-top"><button class="avatar" aria-label="Настройки" onclick="settings()">S</button><h1 class="page-heading">Создать</h1></header><div class="create-content"><section class="sc-search">
@@ -128,8 +128,8 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
  <input id="sc-query" type="search" required minlength="2" maxlength="500" placeholder="Артист, песня или ссылка" aria-label="Поиск и ссылки SoundCloud">
  <button aria-label="Найти"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#search"/></svg></button>
  </form>
+ <div id="sc-tabs" class="music-tabs"></div>
  <p id="sc-status" role="status">Вставь ссылку на трек, альбом или плейлист либо введи название.</p>
- <label id="sc-rights" hidden><input type="checkbox"> У меня есть разрешение на скачивание</label>
  <p id="sc-progress" role="status"></p>
  <div id="sc-results"></div>
 </section>
@@ -153,7 +153,6 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
    <div class="transport">
     <button id="fav" aria-label="Любимые треки"></button><button id="prev" class="skip" aria-label="Предыдущий трек"></button>
     <button id="toggle"></button><button id="forward" class="skip" aria-label="Следующий трек"></button>
-    <button id="dislike" aria-label="Не рекомендовать"></button>
    </div>
    <p role="status" id="now-error"></p>
   </div>
@@ -204,7 +203,7 @@ const section=(title,body,extra='')=>`<section class="section"><div class="secti
 let libraryFilter='all',current='home'
 function renderHome(){
  const history=resolveIds(state.options.history||[])
- const pool=tracks().filter(t=>!(state.options.dislikes||[]).includes(t.id))
+ const pool=tracks()
  $('#home-content').innerHTML=section('История прослушивания',
   history.length?history.slice(0,8).map(t=>row(t)).join(''):'<p class="empty">Здесь появятся треки, которые ты слушал.</p>',
   history.length>8?'<button onclick="showHistory()">Все</button>':'')+
@@ -225,10 +224,6 @@ function searchMatches(){
  const q=norm($('#search-input').value)
  return tracks().filter(t=>norm([t.title,...t.artists,t.album].join(' ')).includes(q))
 }
-function renderSearch(){
- const list=searchMatches()
- $('#search-results').innerHTML=section('В медиатеке',list.length?list.map(t=>row(t)).join(''):'<p class="empty">Нет подходящих треков.</p>')
-}
 function renderQueue(){$('#queue-list').innerHTML=state.tracks.length?state.tracks.map(t=>row(t)).join(''):'<p class="muted">Пока пусто.</p>'}
 function render(){if(activeTrack)ratings();renderHome();renderLibrary();renderSearch();renderQueue();showMatches();themes.render()}
 const pages=['home','search','library','liked','create']
@@ -243,8 +238,8 @@ function availableQueue(){
 function nextTrack(){const i=playbackQueue.findIndex(t=>t.id===activeTrack?.id);return playbackQueue[i+1]||(repeat===1?playbackQueue[0]:null)}
 function playTrack(t,keep=false){if(!t||!authenticated)return;if(!keep){original=null;playbackQueue=availableQueue();if(!playbackQueue.some(x=>x.id===t.id))playbackQueue=[t]}activeTrack=t;refreshPlayer();const gen=++generation,a=$('#local-audio');a.pause();a.src='/audio/'+encodeURIComponent(t.id);updateProgress();$('#player').hidden=false;$('.app').classList.add('has-player','has-local');$('#sc-next').disabled=!nextTrack();$('#audio-error').textContent='';let counted=false;a.onplay=()=>{if(gen===generation&&!counted){counted=true;state.options.history=[t.id,...(state.options.history||[]).filter(x=>x!==t.id)].slice(0,100);state.opens[t.id]=(state.opens[t.id]||0)+1;save();render()}};a.onended=()=>{if(repeat===2)return playTrack(t,true);if(gen===generation&&nextTrack())playTrack(nextTrack(),true)};a.onerror=()=>{if(gen===generation)$('#audio-error').textContent='Не удалось получить аудио из Telegram.'};if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artists.join(', '),album:t.album||''});navigator.mediaSession.setActionHandler('nexttrack',()=>{if(nextTrack())playTrack(nextTrack(),true)})}catch{}}a.play().catch(()=>{if(gen===generation)$('#audio-error').textContent='Нажми ▶ для воспроизведения.'})}
 $('#sc-next').onclick=()=>{if(nextTrack())playTrack(nextTrack(),true)};$('#close-player').onclick=()=>{++generation;const a=$('#local-audio');a.pause();a.removeAttribute('src');a.load();activeTrack=null;$('#player').hidden=true;$('.app').classList.remove('has-player','has-local')};
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.page){showPage(b.dataset.page);return}if(b.dataset.library){libraryFilter=b.dataset.library;$$('[data-library]').forEach(x=>x.classList.toggle('selected',x===b));renderLibrary();return}const id=b.dataset.id;switch(b.dataset.action){case 'like':if(!authenticated)return;state.options.dislikes=(state.options.dislikes||[]).filter(x=>x!==id);state.likes=state.likes.includes(id)?state.likes.filter(x=>x!==id):[...state.likes,id];break;case 'track':playTrack(byTrack(id));if(document.body.dataset.theme==='ipod')full();return;case 'remove':removeSaved(id);return;default:return}save();render()});
-$('#search-input').oninput=renderSearch;$('#liked-play').onclick=()=>playTrack(liked()[0]);window.addEventListener('hashchange',()=>showPage(location.hash.slice(1),false));
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.page){showPage(b.dataset.page);return}if(b.dataset.library){libraryFilter=b.dataset.library;$$('[data-library]').forEach(x=>x.classList.toggle('selected',x===b));renderLibrary();return}const id=b.dataset.id;switch(b.dataset.action){case 'like':if(!authenticated)return;state.likes=state.likes.includes(id)?state.likes.filter(x=>x!==id):[...state.likes,id];break;case 'track':playTrack(byTrack(id));if(document.body.dataset.theme==='ipod')full();return;case 'remove':removeSaved(id);return;default:return}save();render()});
+$('#search-input').oninput=()=>renderSearch();$('#liked-play').onclick=()=>playTrack(liked()[0]);window.addEventListener('hashchange',()=>showPage(location.hash.slice(1),false));
 $('#refresh').onclick=()=>sync().catch(e=>alert(e.message));
 async function boot(){showPage(location.hash.slice(1)||'home',false);const app=window.Telegram?.WebApp;if(app){app.ready();app.expand();try{app.setHeaderColor('#121212');app.setBackgroundColor('#121212')}catch{}}try{if(app?.initData&&!location.search.includes("login=1")){
  try{await api('/api/auth',{initData:app.initData})}catch{}
