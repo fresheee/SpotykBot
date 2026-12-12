@@ -18,6 +18,136 @@ import server as s
 
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        s.DB = Path(TEMP.name) / "test.sqlite"
+        s.DB.unlink(missing_ok=True)
+        s.init()
+
+    def test_video_links(self):
+        for base in [
+            "https://youtu.be/",
+            "https://www.youtube.com/shorts/",
+            "https://music.youtube.com/watch?v=",
+        ]:
+            self.assertEqual(
+                s.yt.canonical(
+                    base + "abcdefghijk&list=1"
+                    if base.endswith("=")
+                    else base + "abcdefghijk?si=test"
+                ),
+                s.yt.BASE + "abcdefghijk",
+            )
+        for link in [
+            "https://youtube.com.fake.org/watch?v=abcdefghijk",
+            "https://youtube.com@evil.org/watch?v=abcdefghijk",
+            "https://youtu.be/short",
+            "http://youtube.com/watch?v=abcdefghijk",
+            "https://youtube.com/playlist?list=abcdefghijkl",
+        ]:
+            with self.assertRaises(ValueError):
+                s.yt.canonical(link)
+
+    def test_old_job_retired(self):
+        with s.conn() as c:
+            c.execute(
+                "INSERT INTO jobs VALUES('old','https://old.invalid/','running','',0,1)"
+            )
+        with patch.object(s, "JOBS") as q:
+            s.init()
+            q.put.assert_not_called()
+        with s.conn() as c:
+            self.assertEqual(
+                c.execute("SELECT status FROM jobs").fetchone()[0], "retired"
+            )
+
+    def test_video_playlist(self):
+        info = {
+            "title": "Set",
+            "entries": [
+                {"id": "abcdefghijk", "title": "First"},
+                {"id": "zzzzzzzzzzz", "title": "Second"},
+            ],
+        }
+        with patch.object(s.yt, "run", return_value=info):
+            items = s.yt.lookup("https://youtube.com/playlist?list=PLabcdefghijk")
+            self.assertEqual([x["position"] for x in items], [1, 2])
+            self.assertEqual(items[1]["album"], "Set")
+            key = s.catalog.remember(dict(items[0], tracks=items))["key"]
+            self.assertEqual(s.catalog.payload(key), items)
+            info["entries"] *= 26
+            with self.assertRaises(ValueError):
+                s.yt.lookup("https://youtube.com/playlist?list=PLabcdefghijk")
+
+    def test_video_errors_private(self):
+        with patch.object(
+            s.subprocess,
+            "run",
+            return_value=s.subprocess.CompletedProcess(
+                [], 1, b"", b"HTTP 403 private-url"
+            ),
+        ) as call:
+            with self.assertRaisesRegex(s.yt.ImportIssue, "403") as error:
+                s.yt.lookup("Test artist")
+            self.assertNotIn("private-url", str(error.exception))
+            self.assertNotIn("BOT_TOKEN", call.call_args.kwargs["env"])
+            self.assertEqual(call.call_args.args[0][-1], "ytsearch7:Test artist")
+
+    def test_video_audio_pipeline(self):
+        import shutil, subprocess
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg required")
+
+        def source(td, args, target, timeout):
+            self.assertIn("--no-playlist", args)
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=2",
+                    str(Path(td) / "source.m4a"),
+                ],
+                check=True,
+            )
+            return {
+                "title": "Video",
+                "track": "Tone",
+                "artist": "Tester",
+                "album": "Demo",
+                "id": "abcdefghijk",
+                "duration": 2,
+            }
+
+        def upload(method, data, files, timeout):
+            self.assertEqual(method, "sendAudio")
+            stream = files["audio"][1]
+            self.assertAlmostEqual(s.yt.MP3(stream).info.length, 2, delta=0.1)
+            return {
+                "audio": {"file_id": "f", "file_unique_id": "u", "file_size": 30000}
+            }
+
+        with (
+            patch.object(s.yt, "run", side_effect=source) as run,
+            patch.object(s, "tg", side_effect=upload),
+            patch.object(s, "say"),
+            patch.object(s, "cancelled", return_value=False),
+        ):
+            s.catalog_worker(
+                "x",
+                [s.yt.video("https://youtu.be/abcdefghijk") for _ in range(2)],
+                False,
+            )
+            self.assertEqual(run.call_count, 1)
+        with s.conn() as c:
+            self.assertEqual(
+                tuple(c.execute("SELECT title,artist,album FROM tracks").fetchone()),
+                ("Tone", "Tester", "Demo"),
+            )
+
     def test_selection_restrictions(self):
         c = s.catalog
         for url in [
@@ -119,54 +249,6 @@ class Tests(unittest.TestCase):
             self.assertIn(c.AU, data["failed"])
             self.assertEqual(data["tracks"], [])
 
-    def test_import_preflight_recovery(self):
-        providers = []
-
-        def run(cmd, **kwargs):
-            providers.append(cmd[-1])
-            self.assertNotIn("BOT_TOKEN", kwargs["env"])
-            if len(providers) == 1:
-                kwargs["stdout"].write(
-                    b"check_ytmusic_connection ProxyError: 403 Forbidden"
-                )
-                return s.subprocess.CompletedProcess(cmd, 1)
-            Path(kwargs["cwd"], "test.mp3").write_bytes(b"test")
-            return s.subprocess.CompletedProcess(cmd, 0)
-
-        with (
-            tempfile.TemporaryDirectory() as td,
-            patch.object(s.subprocess, "run", run),
-            self.assertLogs(level="WARNING"),
-        ):
-            result, files = s.download_audio(
-                "https://open.spotify.com/track/" + "A" * 22, td
-            )
-            self.assertEqual(len(files), 1)
-            self.assertEqual(providers, ["youtube-music", "youtube"])
-
-    def test_import_private_errors(self):
-        def run(cmd, **kwargs):
-            kwargs["stdout"].write(b"Processing query: privateURL No results")
-            return s.subprocess.CompletedProcess(cmd, 0)
-
-        with (
-            tempfile.TemporaryDirectory() as td,
-            patch.object(s.subprocess, "run", side_effect=run) as call,
-            self.assertLogs(level="WARNING") as logs,
-        ):
-            with self.assertRaisesRegex(RuntimeError, "Не найдено") as err:
-                s.download_audio("https://open.spotify.com/track/" + "A" * 22, td)
-            self.assertEqual(call.call_count, 1)
-            self.assertNotIn("privateURL", str(err.exception) + str(logs.output))
-        self.assertIn("частоту", s.import_problem("HTTP 429", 1))
-        self.assertIn("FFmpeg", s.import_problem("FFmpegError", 1))
-        self.assertIn("памяти", s.import_problem("", -9))
-
-    def setUp(self):
-        s.DB = Path(TEMP.name) / "test.sqlite"
-        s.DB.unlink(missing_ok=True)
-        s.init()
-
     def test_auth(self):
         d = {
             "auth_date": str(int(time.time())),
@@ -191,14 +273,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(s.byte_range(None, 100), (0, 99, 200))
         with self.assertRaises(ValueError):
             s.byte_range("bytes=100-", 100)
-
-    def test_url(self):
-        self.assertEqual(
-            s.spotify_url("https://open.spotify.com/album/" + 22 * "A" + "?si=1"),
-            "https://open.spotify.com/album/" + 22 * "A",
-        )
-        with self.assertRaises(ValueError):
-            s.spotify_url("https://evil.com/track/" + 22 * "A")
 
     def test_index(self):
         msg = {
@@ -231,7 +305,7 @@ class Tests(unittest.TestCase):
         try:
             health = requests.get(u + "/health")
             self.assertEqual(health.status_code, 200)
-            self.assertEqual(health.json(), {"ok": True, "version": "0.8.0"})
+            self.assertEqual(health.json(), {"ok": True, "version": "0.9.0"})
             self.assertEqual(requests.get(u + "/api/library").status_code, 401)
             h = {"Cookie": "music_session=" + s.make_session()}
             self.assertEqual(
@@ -259,7 +333,7 @@ class Tests(unittest.TestCase):
 
     def test_queue_restart(self):
         with patch.object(s, "JOBS") as q:
-            jid = s.enqueue("https://open.spotify.com/track/" + "A" * 22)
+            jid = s.enqueue("https://youtu.be/abcdefghijk")
             s.job_status(jid, "running", "test")
             q.reset_mock()
             s.init()

@@ -86,8 +86,8 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
 .catalog-actions button,.src-links a,#catalog-results .more,.cat-tabs button{font-size:13px;border-radius:20px;background:#282828;color:white;padding:10px 14px;text-decoration:none}
 #catalog-status,#transfer:not(:empty){margin:15px 0 8px}
 #find-music #transfer{color:#7de8a6}
-#legacy{margin-top:24px;padding-top:18px;border-top:1px solid #ffffff20}
-#legacy summary{font-weight:600;cursor:pointer}
+#yt-import{margin-top:24px;padding-top:18px;border-top:1px solid #ffffff20}
+#yt-import summary{font-weight:600;cursor:pointer}
 .cat-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0}
 .cat-tabs button[aria-pressed=true]{background:#fafafa;color:#151515}
 .cat-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #ffffff0f;color:white;text-align:left;width:100%;min-width:0}
@@ -154,8 +154,12 @@ dialog.sheet{background:linear-gradient(155deg,#203d34,#151817 43%);color:white;
  <div id="catalog-results"></div>
  <p id="transfer" role="status"></p>
 </div>
-<details id="legacy"><summary>Импорт по ссылке Spotify</summary>
-<form class="link-form" id="spotify-form"><label for="spotify-url">Ссылка Spotify</label><input class="field" id="spotify-url" type="url" required placeholder="https://open.spotify.com/album/…"><label class="sc-follow"><input type="checkbox" id="spotify-follow" checked> Добавить исполнителей в любимые</label><label class="sc-follow"><input type="checkbox" id="spotify-rights" required> У меня есть разрешение на скачивание</label><button class="add-button">Добавить</button><p class="message" id="spotify-message" role="status"></p></form></details><div class="import-block"><div class="source-label">TELEGRAM · ОБЛАКО</div><h2>Музыка из чата</h2><p>Отправь аудиофайл своему боту или добавь его в закрытый канал после подключения. Треки появятся здесь автоматически.</p><button class="secondary-btn" id="refresh">Обновить медиатеку</button></div><div class="import-block"><h2>Все треки</h2><div id="queue-list"></div></div></div></section><div class="player" id="player" hidden>
+<details id="yt-import"><summary>YouTube · поиск и загрузка</summary>
+<form class="link-form" id="yt-form">
+<label for="yt-input">Артист и трек, ссылка на видео или плейлист</label>
+<input class="field" id="yt-input" type="search" required minlength="2" maxlength="512" placeholder="Название или https://youtu.be/…" autocomplete="off">
+<button class="add-button">Найти на YouTube</button></form>
+<p id="yt-status" role="status"></p><div id="yt-results"></div></details><div class="import-block"><div class="source-label">TELEGRAM · ОБЛАКО</div><h2>Музыка из чата</h2><p>Отправь аудиофайл своему боту или добавь его в закрытый канал после подключения. Треки появятся здесь автоматически.</p><button class="secondary-btn" id="refresh">Обновить медиатеку</button></div><div class="import-block"><h2>Все треки</h2><div id="queue-list"></div></div></div></section><div class="player" id="player" hidden>
  <div class="mini">
   <button id="expand-mini"><span class="recordArt" id="mini-cover"></span><span id="player-title"></span></button>
   <button id="mini-toggle"></button><button id="sc-next" aria-label="Следующий трек"></button>
@@ -234,7 +238,6 @@ function msg(el,text,kind){$(el).textContent=text;$(el).dataset.kind=kind}
 function scUrl(raw,profile=false){try{let u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;const h=u.hostname.toLowerCase(),parts=u.pathname.split('/').filter(Boolean);if(!profile&&['on.soundcloud.com','snd.sc'].includes(h)&&parts.length)return u.origin+u.pathname;if(!['soundcloud.com','www.soundcloud.com','m.soundcloud.com'].includes(h))return null;if(profile?parts.length!==1:!(parts.length===2||parts.length===3&&parts[1]==='sets'))return null;if(['search','discover','stream','you','charts','settings','upload','pages','stations'].includes(parts[0].toLowerCase())||(!profile&&['tracks','sets','likes','reposts','albums','popular-tracks'].includes(parts[1].toLowerCase())&&!(parts.length===3&&parts[1]==='sets')))return null;return 'https://soundcloud.com/'+parts.join('/')}catch{return null}}
 function setArtist(name,url=''){const id=norm(name);if(!byArtist(id)||url){state.custom=state.custom.filter(a=>a.id!==id);state.custom.push({id,name,url,genre:byArtist(id)?.genre||'Исполнитель'})}if(!state.follow.includes(id))state.follow.push(id)}
 $('#artist-form').onsubmit=e=>{e.preventDefault();if(!authenticated)return alert('Открой приложение из Telegram.');const name=$('#artist-name').value.trim(),raw=$('#artist-url').value.trim(),url=raw?scUrl(raw,true):'';if(!name)return;if(raw&&!url){msg('#artist-message','Укажи ссылку на профиль SoundCloud.','error');return}setArtist(name,url);save();e.target.reset();$('#artist-search').value='';msg('#artist-message',persisted?'Артист добавлен.':'Артист добавлен на текущий сеанс.','success');render()};
-$('#spotify-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{if(!authenticated)throw Error('Открой Mini App из Telegram.');const job=await api('/api/import',{url:$('#spotify-url').value,authorized:$('#spotify-rights').checked,follow:$('#spotify-follow').checked});msg('#spotify-message','Задание принято. Можно закрыть приложение: бот сообщит результат.','');for(;;){await new Promise(r=>setTimeout(r,3000));const j=await api('/api/jobs/'+job.id);msg('#spotify-message',j.detail,j.status==='error'?'error':j.status==='done'?'success':'');if(['done','error','cancelled'].includes(j.status)){await sync();break}}}catch(err){msg('#spotify-message',err.message,'error')}finally{b.disabled=false}};
 $('#refresh').onclick=()=>sync().catch(e=>alert(e.message));
 async function boot(){showPage(location.hash.slice(1)||'home',false);const app=window.Telegram?.WebApp;if(app){app.ready();app.expand();try{app.setHeaderColor('#121212');app.setBackgroundColor('#121212')}catch{}}try{if(app?.initData)await api('/api/auth',{initData:app.initData});await connect()}catch{authenticated=false;$('#login').showModal()}}
 async function connect(){

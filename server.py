@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import catalog
 import requests
-from mutagen import File as AudioFile
+import youtube_import as yt
 
 TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER = int(os.getenv("OWNER_ID", "0"))
@@ -28,7 +28,7 @@ ROOT = Path(os.getenv("DATA_DIR", "/data"))
 ROOT.mkdir(parents=True, exist_ok=True)
 DB = ROOT / "library.sqlite"
 MAX = 20_000_000
-MAX_TRACKS = 50
+
 JOBS = queue.Queue()
 LOCK = threading.Lock()
 
@@ -118,6 +118,10 @@ def init():
         execute(
             c,
             "UPDATE jobs SET status='queued',detail='Возобновление' WHERE status='running'",
+        )
+        execute(
+            c,
+            "UPDATE jobs SET status='retired',detail='Старый способ импорта отключён' WHERE substr(url,1,8)<>'catalog:' AND status IN ('queued','running','error','cancelled')",
         )
         pending = execute(
             c, "SELECT * FROM jobs WHERE status='queued' ORDER BY created"
@@ -276,26 +280,15 @@ def register_audio(msg, album="", follow=True):
     return bool(cur.rowcount)
 
 
-def spotify_url(raw):
-    try:
-        u = urlsplit(raw.strip())
-        m = re.fullmatch(
-            r"/(?:intl-[a-zA-Z-]+/)?(track|album|playlist)/([a-zA-Z0-9]{22})/?", u.path
-        )
-        if u.scheme == "https" and u.netloc == "open.spotify.com" and m:
-            return "https://open.spotify.com/" + m[1] + "/" + m[2]
-    except ValueError:
-        pass
-    raise ValueError("Нужна ссылка open.spotify.com на трек, альбом или плейлист.")
-
-
 def enqueue(raw, follow=True):
-    if not CHANNEL:
-        raise ValueError("Сначала настрой CHANNEL_ID.")
-    return queue_job(spotify_url(raw), follow)
+    return queue_job(
+        "catalog:" + json.dumps([yt.video(raw)], ensure_ascii=False), follow
+    )
 
 
 def queue_job(url, follow):
+    if not url.startswith("catalog:"):
+        raise ValueError("Задание устарело.")
     if not CHANNEL:
         raise ValueError("Сначала настрой CHANNEL_ID.")
     jid = secrets.token_hex(12)
@@ -336,107 +329,6 @@ def job_status(jid, status, detail):
         )
 
 
-def import_problem(output, code):
-    log = output.lower()
-    if "no space left" in log:
-        return "На сервере закончилось временное место."
-    if code in (-9, 137):
-        return "Процесс остановлен сервером. Проверь лимит памяти Railway."
-    if "unrecognized arguments" in log or "invalid choice" in log:
-        return "Версия spotDL не поддерживает параметры запуска."
-    if "ffmpegerror" in log or "ffmpeg is not installed" in log:
-        return "Ошибка обработки звука FFmpeg."
-    if "429" in log or "too many requests" in log:
-        return "Источник ограничил частоту запросов. Повтори позже."
-    if "check_ytmusic_connection" in log:
-        return "spotDL не смог подключиться к YouTube Music перед поиском."
-    if "sign in to confirm" in log or "not a bot" in log:
-        return "Источник аудио требует подтверждения входа."
-    if "certificate_verify_failed" in log:
-        return "Не удалось проверить сертификат источника."
-    if "invalid_client" in log or "invalid client" in log:
-        return "Spotify отклонил авторизацию приложения."
-    if "403 forbidden" in log or "http error 403" in log:
-        return "Источник отклонил запрос сервера (403)."
-    if "no results" in log or "no matching" in log or "lookuperror" in log:
-        return "Не найдено подходящей записи."
-    if "failed to fetch secrets" in log or "spotipy" in log or "spotifyerror" in log:
-        return "Не удалось получить данные из каталога Spotify."
-    if "downloaderror" in log or "audioprovidererror" in log:
-        return "Источник аудио не вернул запись."
-    if "timeout" in log or "connectionerror" in log:
-        return "Сбой соединения с музыкальным сервисом."
-    return f"spotDL не создал MP3 (код завершения {code})."
-
-
-def download_audio(url, td):
-    # Keep provider output private. It can contain signed URLs and credentials.
-    command = [
-        "spotdl",
-        "download",
-        url,
-        "--output",
-        "{track-id} - {title}.{output-ext}",
-        "--format",
-        "mp3",
-        "--threads",
-        "1",
-        "--bitrate",
-        "128k",
-        "--simple-tui",
-    ]
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k
-        in (
-            "PATH",
-            "LANG",
-            "LC_ALL",
-            "SSL_CERT_FILE",
-            "REQUESTS_CA_BUNDLE",
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY",
-        )
-    }
-    env.update(HOME=td, TMPDIR=td, XDG_CONFIG_HOME=td, PYTHONUNBUFFERED="1")
-    deadline = time.monotonic() + 1800
-    for provider in ("youtube-music", "youtube"):
-        with tempfile.TemporaryFile(dir=td) as log:
-            try:
-                result = subprocess.run(
-                    command + ["--audio", provider],
-                    cwd=td,
-                    env=env,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    timeout=max(1, deadline - time.monotonic()),
-                )
-            except subprocess.TimeoutExpired:
-                raise RuntimeError("Истекло время обработки spotDL.")
-            except FileNotFoundError:
-                raise RuntimeError("На сервере не установлен spotDL.")
-            files = sorted(Path(td).glob("*.mp3"))
-            if files:
-                return result, files
-            log.seek(max(0, log.tell() - 65536))
-            output = log.read().decode(errors="replace")
-        reason = import_problem(output, result.returncode)
-        logging.warning(
-            "spotDL provider=%s exit=%d: %s", provider, result.returncode, reason
-        )
-        # Retry only if initialization failed before any track was searched.
-        if (
-            provider == "youtube-music"
-            and "check_ytmusic_connection" in output
-            and "Processing query:" not in output
-            and result.returncode
-        ):
-            continue
-        raise RuntimeError(reason + " Можно отправить разрешённый MP3 до 20 МБ боту.")
-
-
 def catalog_worker(jid, items, follow):
     saved = existing = 0
     failed = []
@@ -450,7 +342,24 @@ def catalog_worker(jid, items, follow):
         )
         try:
             with tempfile.TemporaryDirectory(prefix="spotyk-") as td:
-                path = catalog.fetch_audio(item, td)
+                if item["source"] == catalog.YT:
+                    with conn() as c:
+                        known = execute(
+                            c,
+                            "SELECT id FROM tracks WHERE source_page=?",
+                            (item["page"],),
+                        ).fetchone()
+                        if known:
+                            execute(
+                                c,
+                                "UPDATE tracks SET hidden=0 WHERE id=?",
+                                (known["id"],),
+                            )
+                            existing += 1
+                            continue
+                    path = yt.download(item, td)
+                else:
+                    path = catalog.fetch_audio(item, td)
                 if cancelled(jid):
                     return
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -506,7 +415,9 @@ def catalog_worker(jid, items, follow):
                 saved += 1
         except Exception as e:
             reason = "файл недоступен"
-            if isinstance(e, RuntimeError):
+            if isinstance(e, yt.ImportIssue):
+                reason = str(e)
+            elif isinstance(e, RuntimeError):
                 reason = "ошибка Telegram"
             elif isinstance(e, ValueError) and str(e) in (
                 "Больше 20 МБ",
@@ -529,84 +440,18 @@ def catalog_worker(jid, items, follow):
 def worker():
     while True:
         jid, url, follow = JOBS.get()
-        done = skipped = duplicates = 0
         try:
             if cancelled(jid):
                 continue
-            if url.startswith("catalog:"):
-                catalog_worker(jid, json.loads(url[8:]), follow)
-                continue
-            job_status(jid, "running", "spotDL обрабатывает ссылку")
-            with tempfile.TemporaryDirectory(prefix="music-import-") as td:
-                result, files = download_audio(url, td)
-                skipped = max(0, len(files) - MAX_TRACKS)
-                for f in files[:MAX_TRACKS]:
-                    if cancelled(jid):
-                        break
-                    if not 0 < f.stat().st_size <= MAX:
-                        skipped += 1
-                        continue
-                    try:
-                        digest = hashlib.sha256(f.read_bytes()).hexdigest()
-                        with conn() as c:
-                            if execute(
-                                c, "SELECT track FROM uploads WHERE digest=?", (digest,)
-                            ).fetchone():
-                                skipped += 1
-                                duplicates += 1
-                                continue
-                        tags = AudioFile(f, easy=True)
-                        get = lambda k, d: tags.get(k, [d])[0] if tags else d
-                        title = get("title", f.stem)
-                        artist = get("artist", "Неизвестный артист")
-                        album = get("album", "")
-                        with f.open("rb") as stream:
-                            msg = tg(
-                                "sendAudio",
-                                {
-                                    "chat_id": CHANNEL,
-                                    "title": title[:250],
-                                    "performer": artist[:200],
-                                },
-                                files={"audio": (f.name, stream, "audio/mpeg")},
-                                timeout=120,
-                            )
-                        if register_audio(msg, album, follow):
-                            done += 1
-                        else:
-                            skipped += 1
-                            duplicates += 1
-                        with conn() as c:
-                            execute(
-                                c,
-                                "INSERT INTO uploads VALUES(?,?) ON CONFLICT DO NOTHING",
-                                (digest, msg["audio"]["file_unique_id"]),
-                            )
-                    except Exception:
-                        skipped += 1
-                    job_status(
-                        jid,
-                        "running",
-                        f"В канал добавлено: {done}, пропущено: {skipped}",
-                    )
-                if not done and not skipped:
-                    raise RuntimeError("Нет доступных файлов.")
-                if cancelled(jid):
-                    continue
-                status = "done" if done or duplicates else "error"
-                detail = f"Добавлено: {done}. Пропущено: {skipped}." + (
-                    " spotDL завершился с ошибкой; импорт мог быть неполным."
-                    if result.returncode
-                    else ""
-                )
-                job_status(jid, status, detail)
-                say(OWNER, detail)
+            if not url.startswith("catalog:"):
+                raise ValueError()
+            catalog_worker(jid, json.loads(url[8:]), follow)
         except Exception as e:
-            detail = (
-                str(e) if isinstance(e, RuntimeError) else "Ошибка обработки импорта."
-            ) + f" Добавлено: {done}."
-            job_status(jid, "error", detail)
-            say(OWNER, detail)
+            logging.warning("Import failed: %s", type(e).__name__)
+            if not cancelled(jid):
+                job_status(
+                    jid, "error", "Ошибка импорта. Проверь очередь и повтори запрос."
+                )
         finally:
             JOBS.task_done()
 
@@ -784,7 +629,7 @@ def handle_update(upd):
         )
         say(
             uid,
-            "/login — код для iPhone. Пришли скриншоты или список «Артист — Трек». Отправь разрешённый MP3 или /import ССЫЛКА (подтверждая право на скачивание). /id — твой ID. Перешли сообщение из канала, чтобы узнать его ID.",
+            "/login — код для iPhone. Пришли скриншоты или список «Артист — Трек». Отправь разрешённый MP3 или /import ССЫЛКА_НА_ВИДЕО_YOUTUBE (подтверждая право на скачивание). /id — твой ID. Перешли сообщение из канала, чтобы узнать его ID.",
             markup,
         )
         return
@@ -832,12 +677,18 @@ def handle_update(upd):
         or (text and not text.startswith(("/", "https://", "http://")) and not origin)
     ):
         import_list(m, text)
-    elif text.startswith("https://open.spotify.com/"):
-        say(
-            uid,
-            "Если у тебя есть разрешение на скачивание, отправь команду /import "
-            + text,
-        )
+    elif text.startswith("https://"):
+        try:
+            url = yt.canonical(text, True)
+            if url.startswith(yt.LIST):
+                say(
+                    uid,
+                    "Открой «Создать → YouTube» в Spotyk и проверь список перед добавлением.",
+                )
+            else:
+                say(uid, "Если скачивание разрешено, отправь команду /import " + url)
+        except ValueError:
+            say(uid, "Пришли ссылку на видео YouTube или аудиофайл.")
 
 
 def validate_init(raw, now=None):
@@ -981,6 +832,28 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if not self.authed():
                 return self.reply(401, {"error": "Нужна авторизация Telegram."})
+            if self.path == "/api/youtube":
+                try:
+                    query = d.get("query", "")
+                    rows = yt.lookup(query)
+                    return self.reply(
+                        200,
+                        {
+                            "tracks": [catalog.remember(t) for t in rows],
+                            "album": catalog.remember(
+                                dict(
+                                    rows[0],
+                                    tracks=rows,
+                                    title=rows[0]["album"],
+                                    media="",
+                                )
+                            )
+                            if rows[0].get("release")
+                            else None,
+                        },
+                    )
+                except yt.ImportIssue as e:
+                    return self.reply(400, {"error": str(e)})
             if self.path in ("/api/catalog", "/api/album", "/api/acquire"):
                 try:
                     if self.path == "/api/catalog":
@@ -1079,7 +952,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.8.0"})
+            return self.reply(200, {"ok": True, "version": "0.9.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
@@ -1156,7 +1029,7 @@ class Handler(BaseHTTPRequestHandler):
             with conn() as c:
                 rows = execute(
                     c,
-                    "SELECT id,status,detail FROM jobs ORDER BY created DESC LIMIT 10",
+                    "SELECT id,status,detail FROM jobs WHERE status<>'retired' ORDER BY created DESC LIMIT 10",
                 ).fetchall()
             return self.reply(200, [dict(r) for r in rows])
         if path.startswith("/api/jobs/"):

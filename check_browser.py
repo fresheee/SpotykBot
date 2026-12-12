@@ -83,6 +83,14 @@ with sync_playwright() as p:
     print(page.evaluate("[graph.filters.length,sound().bands,graph.ctx.state]"))
     page.click("#studio button")
     page.click("nav [data-page=create]")
+    page.click("#yt-import summary")
+    page.fill("#yt-input", "https://youtu.be/abcdefghijk")
+    page.click("#yt-form button")
+    page.click("#yt-results [data-grab]")
+    assert page.locator("#accept input[required]").count() == 1
+    assert "YouTube" in page.inner_text("#studio")
+    page.click("#studio button")
+    page.click("#yt-import summary")
     page.route(
         "**/api/catalog",
         lambda r: r.fulfill(
@@ -129,7 +137,7 @@ with sync_playwright() as p:
     )
     page.fill("#query", "Маяк")
     page.click("#catalog-form button")
-    page.click("[data-grab]")
+    page.click("#catalog-results [data-grab]")
     assert page.locator("#accept input[required]").count() == 1
     page.click("#studio button")
     page.click("[data-cat=albums]")

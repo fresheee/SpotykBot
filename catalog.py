@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urljoin
 import requests
+import youtube_import as yt
 from mutagen import File as AudioFile
 
 UA = {"User-Agent": "Spotyk/0.8 (https://github.com/fresheee/SpotykBot)"}
@@ -319,12 +320,9 @@ def youtube(q):
         maxResults=6,
     )["items"]:
         s = d["snippet"]
-        yield record(
-            YT,
-            s["channelTitle"],
-            s["title"],
-            "https://www.youtube.com/watch?v=" + d["id"]["videoId"],
-            art=s["thumbnails"]["default"]["url"],
+        yield yt.video(
+            yt.BASE + d["id"]["videoId"],
+            {"channel": clean(s["channelTitle"]), "title": clean(s["title"])},
         )
 
 
@@ -453,7 +451,12 @@ def payload(key):
     item = selected(key)
     items = item.get("tracks", [item])
     if not 1 <= len(items) <= 50 or not all(
-        safe(t["media"], t["source"]) for t in items
+        (
+            yt.canonical(t["page"]) == t["media"]
+            if t["source"] == YT
+            else safe(t["media"], t["source"])
+        )
+        for t in items
     ):
         raise ValueError("Нет разрешённого файла для импорта.")
     return items

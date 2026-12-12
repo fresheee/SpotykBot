@@ -63,6 +63,12 @@ $('#catalog-form').onsubmit=async e=>{
  const button=e.currentTarget.querySelector('button')
  if(button.disabled)return
  term=$('#query').value.trim()
+ if(/^https:\/\//i.test(term)){
+  $('#yt-import').open=true
+  $('#yt-input').value=term
+  $('#yt-import').scrollIntoView({block:'start'})
+  return youtubeSearch(term)
+ }
  button.disabled=true;button.textContent='Ищу…';results.replaceChildren()
  statusText.textContent='Проверяю каталоги и доступность файлов…'
  try{
@@ -90,8 +96,9 @@ async function openRelease(r){
 }
 function askImport(item,count){
  panel('В медиатеку',releaseHeader(item)+sourceLink(item.page,'Открыть источник ↗')+
+ (item.source==='YouTube'?'<p>Только для записей, которые разрешено скачивать. Формат MP3, до 20 МБ на трек.</p>':'')+
  (item.license?'<p>'+esc(item.license)+'</p>':'')+
- '<form id="accept"><label><input type="checkbox" required> У меня есть разрешение на скачивание</label><label><input type="checkbox" id="also-follow"> Добавить в любимые артисты</label><button class="primary">Скачать '+(count?'альбом · '+count:'трек')+'</button><p role="status"></p></form>')
+ '<form id="accept"><label><input type="checkbox" required> У меня есть разрешение на скачивание</label><label><input type="checkbox" id="also-follow"> Добавить в любимые артисты</label><button class="primary">Скачать '+(count?(item.source==='YouTube'?'плейлист · ':'альбом · ')+count:'трек')+'</button><p role="status"></p></form>')
  $('#accept').onsubmit=async e=>{
   e.preventDefault()
   const form=e.currentTarget,button=form.querySelector('button')
@@ -117,4 +124,24 @@ async function watchTransfer(id){
    await new Promise(resolve=>setTimeout(resolve,2500))
   }
  }catch{output.textContent='Проверь результат в очереди импорта.'}
+}
+
+async function youtubeSearch(query){
+ const button=$('#yt-form button'),list=$('#yt-results'),label=$('#yt-status')
+ if(button.disabled)return
+ button.disabled=true
+ label.textContent='Проверяю YouTube…'
+ list.replaceChildren()
+ try{
+  const {tracks,album}=await api('/api/youtube',{query})
+  label.textContent=album?album.title+' · '+tracks.length+' видео':'Выбери запись. Скачивание зависит от доступности видео.'
+  list.innerHTML=(album?'<button class="add-button" id="yt-all">Добавить весь плейлист</button>':'')+tracks.map((t,i)=>resultRow(t,i)).join('')
+  if(album)$('#yt-all').onclick=()=>askImport(album,tracks.length)
+  for(const b of list.querySelectorAll('[data-grab]'))b.onclick=()=>askImport(tracks[b.dataset.grab])
+ }catch(err){label.textContent=err.message}
+ finally{button.disabled=false}
+}
+$('#yt-form').onsubmit=e=>{
+ e.preventDefault()
+ youtubeSearch($('#yt-input').value.trim())
 }

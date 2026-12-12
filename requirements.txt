@@ -1,4 +1,4 @@
 requests>=2.32,<3
 mutagen>=1.47,<2
-spotdl>=4,<5
+yt-dlp[default]>=2026.12.6,<2028
 psycopg[binary,pool]>=3.2,<4
