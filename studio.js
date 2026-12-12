@@ -1,5 +1,5 @@
 const sheet=$('#studio'), audio=$('#local-audio')
-let repeat=0, timer, original, graph, screenName
+let repeat=0, original, graph, screenName
 function panel(title,body){
  screenName=title
  sheet.innerHTML='<button style="float:right" onclick="sheet.close()">Закрыть</button><h2>'+esc(title)+'</h2>'+body
@@ -37,51 +37,142 @@ function playlist(i){
  state.options.lists=updated;save();render();sheet.close();showPage('library')
  }
 }
-function refreshPlayer(){
- if(sheet.open&&screenName==='Сейчас играет')full()
+const now=$('#now')
+const symbols={
+ collapse:'<path d="m3 8 9 9 9-9"/>',
+ more:'<path stroke-width="3.5" d="M4 12h.01M12 12h.01M20 12h.01"/>',
+ play:'<path fill="currentColor" d="M6 3.5 20 12 6 20.5Z"/>',
+ pause:'<path stroke-width="4.6" stroke-linecap="butt" d="M7.5 3v18M16.5 3v18"/>',
+ forward:'<path fill="currentColor" d="M4 4 17 12 4 20Z"/><path stroke-width="3" d="M19 4v16"/>',
+ fav:'<path d="M12 21C9 18 2 13 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5-7 10-10 13Z"/>',
+ dislike:'<circle cx="12" cy="12" r="10"/><path d="m5 5 14 14"/>',
+ share:'<path d="M8 9H4v13h16V9h-4M12 15V2m-4 4 4-4 4 4"/>',
+ queue:'<path d="M2 5h20M2 11h20M2 17h10"/><path fill="currentColor" d="M17 15v6l5-3Z"/>',
+ devices:'<rect x="13" y="3" width="9" height="18" rx="1.5"/><path d="M9 4H2v13h7m-4 4h4m-2-4v4m9-14h3"/><circle cx="17.5" cy="15" r="2.5"/>'
 }
+symbols.prev='<g transform="translate(24 0) scale(-1 1)">'+symbols.forward+'</g>'
+const glyph=(name,fill=false)=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+symbols[name]+'</svg>'
+for(const id of ['collapse','more','prev','forward','dislike','share'])$('#'+id).innerHTML=glyph(id)
+$('#sc-next').innerHTML=glyph('forward')
+$('#collapse').onclick=()=>now.close()
+$('#expand-mini').onclick=full
+$('#forward').onclick=()=>$('#sc-next').click()
+$('#prev').onclick=previous
+try{navigator.mediaSession.setActionHandler('previoustrack',previous)}catch{}
 function previous(){
  const i=playbackQueue.findIndex(t=>t.id===activeTrack?.id)
  if(i>0)playTrack(playbackQueue[i-1],true)
  else audio.currentTime=0
 }
-$('#player-title').onclick=full
-try{navigator.mediaSession.setActionHandler('previoustrack',previous)}catch{}
 function full(){
- const t=activeTrack
- if(!t)return
- panel('Сейчас играет',`<img id="art" src="${esc(t.artwork||'/icon.png')}"><h2>${esc(t.title)}</h2><p>${esc(t.artists.join(', '))} · ${esc(t.album)}</p>
- <input id="seek" type="range" min="0" max="1000" value="0">
- <button onclick="previous()">⏮</button><button class="primary" id="toggle"></button><button onclick="$('#sc-next').click()">⏭</button>
- <button onclick="shuffle()">${original?'По порядку':'Перемешать'}</button>
- <button onclick="repeat=(repeat+1)%3;$('#sc-next').disabled=!nextTrack();full()">Повтор · ${['выкл','всё','трек'][repeat]}</button>
- <button onclick="sleepTimer()">${timer?'Снять таймер':'Таймер сна'}</button>
- <button onclick="settings()">Звук</button><h3>Очередь</h3>`+playbackQueue.map((x,i)=>'<button class="q" onclick="playTrack(playbackQueue['+i+'],true)">'+(t.id===x.id?'▶ ':'')+esc(x.title+' · '+x.artists)+'</button>').join(''))
- $('#seek').oninput=e=>{if(isFinite(audio.duration))audio.currentTime=e.target.value*audio.duration/1000}
- $('#toggle').onclick=()=>audio.paused?audio.play():audio.pause()
+ if(!activeTrack)return
+ if(!now.open)now.showModal()
  updateProgress()
 }
+function refreshPlayer(){
+ const t=activeTrack
+ $('#album').textContent=t.album||'Моя медиатека'
+ $('.meta strong').textContent=t.title
+ $('.meta span').textContent=t.artists.join(', ')
+ $('#player-title').innerHTML='<b>'+esc(t.title)+'</b><small>'+esc(t.artists.join(', '))+'</small>'
+ now.style.removeProperty('--cover')
+ for(const slot of [$('.artbox'),$('#mini-cover')]){
+  slot.replaceChildren()
+  if(!t.artwork)continue
+  const img=new Image()
+  img.alt=''
+  img.onerror=()=>img.remove()
+  if(slot.matches('.artbox'))img.onload=()=>{
+   if(activeTrack===t)now.style.setProperty('--cover','url('+JSON.stringify(img.src)+')')
+  }
+  img.src=t.artwork
+  slot.append(img)
+ }
+ ratings()
+ $('#prev').disabled=playbackQueue.findIndex(x=>x.id===t.id)<=0
+ $('#forward').disabled=!nextTrack()
+}
+function ratings(){
+ const liked=state.likes.includes(activeTrack.id)
+ $('#fav').innerHTML=glyph('fav',liked)
+ $('#fav').setAttribute('aria-pressed',liked)
+ $('#dislike').setAttribute('aria-pressed',(state.options.dislikes||[]).includes(activeTrack.id))
+}
+function rate(like){
+ const id=activeTrack.id, likes=state.likes, dislikes=state.options.dislikes||[]
+ const toggle=xs=>xs.includes(id)?xs.filter(x=>x!==id):[...xs,id]
+ state.likes=like?toggle(likes):likes.filter(x=>x!==id)
+ state.options.dislikes=like?dislikes.filter(x=>x!==id):toggle(dislikes)
+ ratings();save();render()
+}
+$('#fav').onclick=()=>rate(true)
+$('#dislike').onclick=()=>rate(false)
+const clock=sec=>Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0')
 function updateProgress(){
- if(!$('#toggle'))return
- $('#toggle').textContent=audio.paused?'Играть':'Пауза'
- $('#seek').value=audio.currentTime*1000/audio.duration||0
-}
-for(const event of ['timeupdate','play','pause'])audio.addEventListener(event,updateProgress)
-function shuffle(){
- if(original){playbackQueue=original;original=null}
- else{
- original=[...playbackQueue]
- playbackQueue=[activeTrack,...original.filter(t=>t.id!==activeTrack.id).sort(()=>Math.random()-.5)]
+ const duration=Number.isFinite(audio.duration)?audio.duration:activeTrack?.duration||0
+ const time=audio.currentTime||0
+ const fraction=duration?Math.min(time/duration,1):0
+ const seek=$('#seek')
+ seek.disabled=!Number.isFinite(audio.duration)||!duration
+ seek.value=fraction*1000
+ for(const el of [seek,$('#player')])el.style.setProperty('--played',fraction*100+'%')
+ $('#elapsed').textContent=clock(time)
+ $('#remaining').textContent=duration?'−'+clock(Math.max(0,Math.ceil(duration-time))):'−:−−'
+ seek.setAttribute('aria-valuetext',clock(time)+' из '+clock(duration))
+ for(const b of [$('#toggle'),$('#mini-toggle')]){
+  const mode=audio.paused?'play':'pause'
+  if(b.dataset.mode===mode)continue
+  b.dataset.mode=mode
+  b.innerHTML=glyph(mode)
+  b.setAttribute('aria-label',audio.paused?'Воспроизвести':'Пауза')
  }
- $('#sc-next').disabled=!nextTrack();full()
 }
-function sleepTimer(){
- if(timer){clearTimeout(timer);timer=null}
- else{
- const minutes=Number(prompt('Минут до остановки','30'))
- if(minutes>0&&minutes<=720)timer=setTimeout(()=>{audio.pause();timer=null;refreshPlayer()},minutes*60000)
+$('#seek').oninput=e=>{
+ if(Number.isFinite(audio.duration))audio.currentTime=e.target.value*audio.duration/1000
+ updateProgress()
+}
+$('#toggle').onclick=$('#mini-toggle').onclick=()=>{
+ if(!audio.paused)return audio.pause()
+ $('#audio-error').textContent=''
+ audio.play().catch(()=>$('#audio-error').textContent='Не удалось воспроизвести трек.')
+}
+new MutationObserver(()=>$('#now-error').textContent=$('#audio-error').textContent)
+ .observe($('#audio-error'),{childList:true})
+for(const event of ['timeupdate','play','pause','durationchange','emptied','ended'])audio.addEventListener(event,updateProgress)
+function menu(){
+ panel('Воспроизведение',
+ '<button id="mix">Перемешать · '+(original?'вкл':'выкл')+'</button>'+
+ '<button id="loop">Повтор · '+['выкл','всё','трек'][repeat]+'</button>'+
+ '<button onclick="settings()">Звук</button><button id="stop">Остановить</button><h3>Очередь</h3>'+
+ playbackQueue.map((x,i)=>'<button class="q" data-index="'+i+'">'+(activeTrack.id===x.id?'▶ ':'')+esc(x.title+' · '+x.artists.join(', '))+'</button>').join(''))
+ for(const b of $$('#studio .q'))b.onclick=()=>{sheet.close();playTrack(playbackQueue[b.dataset.index],true)}
+ $('#stop').onclick=()=>{sheet.close();now.close();$('#close-player').click()}
+ $('#loop').onclick=()=>{repeat=(repeat+1)%3;queueChanged()}
+ $('#mix').onclick=()=>{
+  if(original){playbackQueue=original;original=null}
+  else{
+   original=[...playbackQueue]
+   playbackQueue=[activeTrack,...original.filter(t=>t.id!==activeTrack.id).sort(()=>Math.random()-.5)]
+  }
+  queueChanged()
  }
- full()
+}
+function queueChanged(){
+ $('#sc-next').disabled=$('#forward').disabled=!nextTrack()
+ $('#prev').disabled=playbackQueue.findIndex(x=>x.id===activeTrack.id)<=0
+ menu()
+}
+$('#more').onclick=menu
+const airplay=typeof audio.webkitShowPlaybackTargetPicker==='function'
+$('#output').innerHTML=glyph(airplay?'devices':'queue')
+$('#output').setAttribute('aria-label',airplay?'Выбрать устройство AirPlay':'Очередь')
+$('#output').onclick=()=>airplay?audio.webkitShowPlaybackTargetPicker():menu()
+$('#share').onclick=async()=>{
+ const text=activeTrack.artists.join(', ')+' — '+activeTrack.title
+ try{
+  if(navigator.share)await navigator.share({text})
+  else{await navigator.clipboard.writeText(text);panel('Название скопировано',esc(text))}
+ }catch(e){if(e.name!=='AbortError')panel('Поделиться',esc(text))}
 }
 const hz=[31,62,125,250,500,1000,2000,4000,8000,16000]
 const curves={
@@ -132,7 +223,7 @@ audio.addEventListener('play',applySound)
 function settings(){
  const s=sound()
  const slider=(key,label,min,max,val)=>`<label>${label} <output>${val}</output><input type="range" min="${min}" max="${max}" data-key="${key}" value="${val}"></label>`
- panel('Настройки',`<p>Spotyk 0.7.1 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
+ panel('Настройки',`<p>Spotyk 0.7.2 · Личная медиатека Telegram</p><a style="color:#42e686" href="/api/backup" download>Скачать резервную копию метаданных</a><label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>
  <label><input id="discover" type="checkbox" ${state.options.discover?'checked':''}> Открывать новое в медиатеке</label><p>Если выключено, на главной будут только выбранные артисты.</p>
  <h3>Звук</h3><label><input type="checkbox" id="enabled" ${s.enabled?'checked':''}> Обработка звука и эквалайзер</label>
  <p>На iPhone обработка может прерываться при блокировке. Для стандартного плеера отключи её и перезапусти приложение.</p>

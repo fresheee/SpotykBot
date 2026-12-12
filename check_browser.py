@@ -35,6 +35,19 @@ s.register_audio(
         }
     }
 )
+s.register_audio(
+    {
+        "audio": {
+            "file_size": 100,
+            "file_id": "f2",
+            "file_unique_id": "u2",
+            "performer": "Artist",
+            "title": "Second",
+            "thumbnail": {"file_id": "img"},
+        }
+    },
+    "Album",
+)
 http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
 threading.Thread(target=http.serve_forever, daemon=True).start()
 with sync_playwright() as p:
@@ -43,9 +56,23 @@ with sync_playwright() as p:
     page.set_default_timeout(3000)
     page.on("pageerror", lambda e: print("ERROR", e))
     page.route("https://telegram.org/**", lambda r: r.abort())
+
+    def audio_route(route):
+        raw = data.getvalue()
+        start, end, status = s.byte_range(route.request.headers.get("range"), len(raw))
+        headers = {"Accept-Ranges": "bytes"}
+        if status == 206:
+            headers["Content-Range"] = f"bytes {start}-{end}/{len(raw)}"
+        route.fulfill(
+            status=status,
+            headers=headers,
+            body=raw[start : end + 1],
+            content_type="audio/wav",
+        )
+
+    page.route("**/audio/**", audio_route)
     page.route(
-        "**/audio/**",
-        lambda r: r.fulfill(body=data.getvalue(), content_type="audio/wav"),
+        "**/cover/**", lambda r: r.fulfill(path="icon.png", content_type="image/png")
     )
     page.goto("http://127.0.0.1:" + str(http.server_port))
     page.fill("#code", s.issue_code())
@@ -76,7 +103,39 @@ with sync_playwright() as p:
     high = page.evaluate("power()")
     print("signal", low, high)
     assert high > low * 2 and low > 0
+    page.click("#toggle")
+    assert page.evaluate("audio.paused")
+    for width, height in [(320, 568), (390, 844), (430, 932)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(270)
+        assert page.evaluate(
+            "document.querySelector('.deck').scrollHeight<=document.querySelector('.deck').clientHeight+1"
+        )
+
+    page.wait_for_function("document.querySelector('.artbox img')?.naturalWidth>0")
+    assert page.inner_text("#album") == "Album"
+    page.click("#forward")
+    assert page.inner_text(".meta strong") == "Song"
+    page.click("#prev")
+    assert page.inner_text(".meta strong") == "Second"
+    page.wait_for_function("!audio.paused && audio.readyState>=2")
+    page.click("#toggle")
+    page.click("#fav")
+    assert page.evaluate("state.likes.includes(activeTrack.id)")
+    page.click("#dislike")
+    assert page.evaluate(
+        "state.options.dislikes.includes(activeTrack.id) && !state.likes.includes(activeTrack.id)"
+    )
+    page.click("#dislike")
+    page.click("#seek")
+    page.wait_for_function("audio.currentTime>4")
+    page.click("#more")
+    page.click("#loop")
+    page.click("#mix")
+    assert page.evaluate("repeat===1 && !!original")
     page.click("#studio button")
+    page.click("#toggle")
+    page.click("#collapse")
     page.click("nav [data-page=search]")
     assert page.evaluate("!audio.paused")
     page.reload()
