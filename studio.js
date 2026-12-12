@@ -6,14 +6,6 @@ function panel(title,body){
  themes.open(sheet)
  sheet.scrollTop=0
 }
-function mixes(pool){
- const top=pool.filter(t=>state.opens[t.id]).sort((a,b)=>state.opens[b.id]-state.opens[a.id])
- const daily=[...pool].sort((a,b)=>dailyRank(a)-dailyRank(b))
- return [['На повторе',top],['Микс дня',daily],['Открытия недели',daily.filter(t=>!state.opens[t.id])]].map(([name,list])=>list.length?section(name,list.slice(0,5).map(t=>row(t)).join('')):'').join('')
-}
-function dailyRank(t){
- return Math.sin(parseInt(t.id.slice(0,7),16)+Math.floor(Date.now()/86400000))
-}
 const resolveIds=ids=>ids.map(byTrack).filter(Boolean)
 function showHistory(){
  const list=resolveIds(state.options.history||[])
@@ -206,7 +198,7 @@ function settings(){
  <button id="logout">Выйти</button>
  ${owner?`<p><a href="/api/backup" download>Скачать копию моей медиатеки</a></p>
  <label>Восстановить в пустую базу<input type="file" accept=".json" onchange="restoreFile(this.files[0])"></label>`:''}
- <p>Spotyk 0.15.0 · Тема сохраняется на этом устройстве.</p>`)
+ <p>Spotyk 0.16.0 · Тема сохраняется на этом устройстве.</p>`)
  if(owner)$('#manage-codes').onclick=manageCodes
  else $('#pair').onclick=async()=>{
   const target=$('#pair-command')

@@ -28,8 +28,17 @@ function libraryAlbums(){
  releases=groupedAlbums()
  return releases.length?section('Альбомы','<div class="release-grid">'+releases.map((r,i)=>tile(r,i,'localalbum')).join('')+'</div>'):''
 }
+function albumTrash(r){
+ const button=document.createElement('button')
+ button.className='album-trash'
+ button.setAttribute('aria-label','Удалить альбом из медиатеки')
+ button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>'
+ button.onclick=()=>removeSaved(r.tracks.map(t=>t.id))
+ return button
+}
 function localRelease(r){
  panel(r.source,releaseHeader(r)+'<button class="primary" id="play-release" '+(r.count?'':'disabled')+'>Слушать</button>'+r.tracks.map((t,i)=>`<div class="album-song"><button class="cat-row" data-index="${i}"><span>${i+1}</span><span class="cat-info"><b>${esc(t.title)}</b><small>${esc(t.artists.join(', '))}</small></span>${t.duration?clock(t.duration):''}</button>${savedButton(t)}</div>`).join(''))
+ if(r.source==='Альбом')$('#play-release').after(albumTrash(r))
  const play=i=>{sheet.close();original=null;playbackQueue=r.tracks.slice();playTrack(playbackQueue[i],true)}
  $('#play-release').onclick=()=>play(0)
  for(const b of $$('#studio [data-index]'))b.onclick=()=>play(b.dataset.index)
@@ -40,26 +49,28 @@ $('#library-content').addEventListener('click',e=>{
 })
 
 const savedButton=t=>`<button class="saved-track" data-action="remove" data-id="${esc(t.id)}" aria-label="Убрать из медиатеки — ${esc(t.title)}" title="Убрать из медиатеки"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/></svg></button>`
-async function removeSaved(id){
- const t=byTrack(id)
- if(!authenticated||!t)return
+async function removeSaved(target){
+ const album=Array.isArray(target)
+ const ids=album?target:[target]
+ if(!authenticated||!ids.length||!ids.every(id=>byTrack(id)))return
+ const removed=new Set(ids)
  try{
-  const receipt=await api('/api/remove',{id})
-  const positions=memberships().map(list=>list?.indexOf(id))
+  const receipt=await api('/api/remove',{ids})
+  const positions=new Map(memberships().map(([key,list])=>[key,list.slice()]))
   sheet.close()
-  if(activeTrack?.id===id){
+  if(removed.has(activeTrack?.id)){
    now.close()
    $('#close-player').click()
   }
-  playbackQueue=playbackQueue.filter(x=>x.id!==id)
-  if(original)original=original.filter(x=>x.id!==id)
+  const keep=t=>!removed.has(t.id)
+  playbackQueue=playbackQueue.filter(keep)
+  if(original)original=original.filter(keep)
   if(activeTrack)refreshPlayer()
-  state.tracks=state.tracks.filter(x=>x.id!==id)
-  const without=ids=>ids.filter(x=>x!==id)
-  state.likes=without(state.likes)
-  if(state.options.history)state.options.history=without(state.options.history)
-  for(const list of [...state.options.lists||[],...state.options.albums||[]])list.ids=without(list.ids)
-  offerUndo(t,receipt,positions)
+  state.tracks=state.tracks.filter(keep)
+  for(const [,list] of memberships()){
+   for(let i=list.length-1;i>=0;i--)if(removed.has(list[i]))list.splice(i,1)
+  }
+  offerUndo(ids,receipt,positions,album)
   save()
   render()
   await sync()
@@ -67,25 +78,31 @@ async function removeSaved(id){
 }
 
 function memberships(){
- return [state.likes,state.options.history,...['lists','albums'].flatMap(k=>(state.options[k]||[]).map(l=>l.ids))]
+ const result=[['likes',state.likes],['history',state.options.history||[]]]
+ for(const k of ['lists','albums']){
+  for(const [i,l] of (state.options[k]||[]).entries())result.push([k+':'+(l.page||i+':'+l.name),l.ids])
+ }
+ return result
 }
-function offerUndo(t,receipt,positions){
+function offerUndo(ids,receipt,positions,album){
  document.getElementById('undo-track')?.remove()
  const bar=document.createElement('div')
  bar.id='undo-track'
  bar.setAttribute('role','status')
- bar.innerHTML='<span>Трек удалён</span><button>Отменить</button>'
+ bar.innerHTML='<span>'+(album?'Альбом удалён':'Трек удалён')+'</span><button>Отменить</button>'
  document.body.append(bar)
  const expiry=setTimeout(()=>bar.remove(),7000)
  bar.querySelector('button').onclick=async e=>{
   clearTimeout(expiry)
   e.currentTarget.disabled=true
   try{
-   await api('/api/undo',{id:t.id,...receipt})
-   memberships().forEach((list,i)=>{
-    const at=positions[i]
-    if(list&&at>=0&&!list.includes(t.id))list.splice(at,0,t.id)
-   })
+   await api('/api/undo',{ids,...receipt})
+   const restored=new Set(ids)
+   for(const [key,list] of memberships()){
+    positions.get(key)?.forEach((id,i)=>{
+     if(restored.has(id)&&!list.includes(id))list.splice(i,0,id)
+    })
+   }
    save()
    await sync()
    bar.remove()

@@ -203,19 +203,17 @@ const section=(title,body,extra='')=>`<section class="section"><div class="secti
 let libraryFilter='all',current='home'
 function renderHome(){
  const history=resolveIds(state.options.history||[])
- const pool=tracks()
  $('#home-content').innerHTML=section('История прослушивания',
   history.length?history.slice(0,8).map(t=>row(t)).join(''):'<p class="empty">Здесь появятся треки, которые ты слушал.</p>',
-  history.length>8?'<button onclick="showHistory()">Все</button>':'')+
-  (pool.length?mixes(pool):'<div class="intro"><button class="add-button" data-page="create">Добавить музыку</button></div>')
+  history.length>8?'<button onclick="showHistory()">Все</button>':'')
 }
 function renderLibrary(){
  const all=libraryFilter==='all'
  let out=''
- if(all||libraryFilter==='lists')out+=collections()
+ if(libraryFilter==='lists')out+=collections()
  if(all||libraryFilter==='tracks')out+=`<button class="library-row" data-page="liked"><span class="cover liked-cover">${icon('heart')}</span><span><strong>Любимые треки</strong><small>Плейлист · ${liked().length}</small></span></button>`
- if(all||libraryFilter==='albums')out+=libraryAlbums()||(!all?'<p class="empty">Альбомов пока нет.</p>':'')
  if(all||libraryFilter==='tracks')out+=section('Все треки',tracks().length?tracks().map(t=>row(t)).join(''):'<p class="empty">Добавь музыку через «Создать».</p>')
+ if(all||libraryFilter==='albums')out+=libraryAlbums()||(!all?'<p class="empty">Альбомов пока нет.</p>':'')
  $('#library-content').innerHTML=out
  $('#liked-content').innerHTML=liked().length?liked().map(t=>row(t)).join(''):'<p class="empty">Нажми сердечко рядом с треком, чтобы добавить его сюда.</p>'
  $('#liked-play').disabled=!liked().length

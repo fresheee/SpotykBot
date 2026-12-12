@@ -130,6 +130,7 @@ const themes = (() => {
    ${icon('music')}${url?`<img alt="" draggable="false" src="${esc(url)}" onerror="this.remove()">`:''}</button>`)
   }
   screen.innerHTML=`<div class="covers">${covers.join('')}</div><button data-do="ok" class="caption"><strong>${esc(item.title)}</strong><small>${esc(item.artist??item.artists.join(', '))} · ${index+1} / ${items.length}</small></button>`
+  if(mode==="album")screen.append(albumTrash(albums[albumIndex]))
  }
  function rotate(n){
   if(layer())return point(n)

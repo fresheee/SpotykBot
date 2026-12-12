@@ -118,6 +118,9 @@ with sync_playwright() as p:
     page.click("#player-title")
     page.wait_for_function("audio.currentTime>0.15")
     assert "Second" in page.inner_text("#home-content")
+    assert "На повторе" not in page.inner_text("#home-content")
+    assert page.locator("#library-content > [data-page=liked]:first-child").count() == 1
+    assert not page.locator("#new-playlist").count()
     page.click("#toggle")
     assert page.evaluate("audio.paused")
     for width, height in [(320, 568), (390, 844), (844, 390), (430, 932)]:
@@ -235,6 +238,11 @@ with sync_playwright() as p:
     page.fill("#search-input", "Sample")
     page.click("#local-tabs [data-kind=albums]")
     assert "2 трека" in page.inner_text("[data-found]")
+    page.click("[data-found]")
+    page.click("#studio .album-trash")
+    page.wait_for_function("state.tracks.length===0")
+    page.click("#undo-track button")
+    page.wait_for_function("state.tracks.length===2 && state.options.albums[0].ids.length===2")
     page.click("nav [data-page=create]")
     assert page.locator("#queue-list .saved-track").count() == 2
     page.on("dialog", lambda dialog: dialog.dismiss())

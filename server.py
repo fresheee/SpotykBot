@@ -814,27 +814,35 @@ class Handler(BaseHTTPRequestHandler):
                     save_preferences(p, self.profile)
                 return self.reply(200, {"ok": True})
             if self.path in ("/api/remove", "/api/undo"):
-                tid = d.get("id")
-                if not isinstance(tid, str):
+                ids = d.get("ids", [d.get("id")])
+                if not isinstance(ids, list) or not 1 <= len(ids) <= 2000 or not all(
+                    isinstance(t, str) and t for t in ids
+                ):
                     raise ValueError()
+                ids = sorted(set(ids))
+                removing = self.path == "/api/remove"
+                expiry = int(time.time()) + 30 if removing else int(d.get("expiry", 0))
                 with conn() as c:
-                    if self.path == "/api/remove":
-                        deleted = execute(c, "DELETE FROM library WHERE profile=? AND track=?",
-                                          (self.profile, tid))
-                        if not deleted.rowcount:
-                            return self.reply(404, {"error": "Трек уже удалён."})
-                        if self.profile == "owner":
-                            execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (tid,))
-                        expiry = int(time.time()) + 30
+                    if removing:
+                        saved = []
+                        for tid in ids:
+                            row = execute(c, "DELETE FROM library WHERE profile=? AND track=? RETURNING saved",
+                                          (self.profile, tid)).fetchone()
+                            if row is None:
+                                raise ValueError("Обнови медиатеку.")
+                            saved.append(str(row["saved"]))
+                            if self.profile == "owner":
+                                execute(c, "UPDATE tracks SET hidden=1 WHERE id=?", (tid,))
                     else:
-                        expiry = int(d.get("expiry", 0))
-                    signature = hmac.new(TOKEN.encode(), f"undo:{self.profile}:{tid}:{expiry}".encode(),
-                                         hashlib.sha256).hexdigest()
-                    if self.path == "/api/undo":
+                        saved = d.get("saved")
+                    payload = json.dumps(["undo", self.profile, ids, saved, expiry])
+                    signature = hmac.new(TOKEN.encode(), payload.encode(), hashlib.sha256).hexdigest()
+                    if not removing:
                         if expiry < time.time() or not hmac.compare_digest(signature, str(d.get("signature"))):
                             return self.reply(403, {"error": "Время отмены истекло."})
-                        attach(c, self.profile, tid)
-                return self.reply(200, {"expiry": expiry, "signature": signature})
+                        for tid, timestamp in zip(ids, saved):
+                            attach(c, self.profile, tid, int(timestamp))
+                return self.reply(200, {"expiry": expiry, "signature": signature, "saved": saved})
             self.reply(404, {"error": "Не найдено"})
         except (ValueError, TypeError, AttributeError):
             self.reply(
@@ -849,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.15.0"})
+            return self.reply(200, {"ok": True, "version": "0.16.0"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
