@@ -679,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if path == "/health":
-            return self.reply(200, {"ok": True, "version": "0.12.0"})
+            return self.reply(200, {"ok": True, "version": "0.12.1"})
         assets = {
             "/": ("index.html", "text/html; charset=utf-8"),
             "/icon.png": ("icon.png", "image/png"),
@@ -689,7 +689,6 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "/themes.js": ("themes.js", "text/javascript"),
             "/themes.css": ("themes.css", "text/css"),
-            "/arcade.webp": ("arcade.webp", "image/webp"),
             "/catalog.js": ("catalog.js", "text/javascript"),
             "/studio.js": ("studio.js", "text/javascript"),
         }

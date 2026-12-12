@@ -1,6 +1,6 @@
 'use strict'
 const themes = (() => {
- const labels = {green:'Зелёная', ipod:'2000s', arcade:'webb3.0'}
+ const labels = {green:'Зелёная', ipod:'2000s'}
  const selected = () => Object.hasOwn(labels,state.options.theme) ? state.options.theme : 'green'
  const picker = () => `<h3>Тема</h3><div class="theme-picker">${Object.entries(labels).map(([id,name]) =>
   `<button data-theme-id="${id}" aria-pressed="${selected()===id}"><i></i>${name}</button>`).join('')}</div>`
@@ -23,12 +23,9 @@ const themes = (() => {
  const wheel=`<div class="lcd"><div class="status"><b></b><span></span><i></i></div><div class="display"></div><div class="pod-pages"></div><div class="transport"></div></div>
  <div class="wheel">${btn('menu','Меню','bars')}${btn('back','Назад','back')}${btn('settings','Настройки','gear')}${btn('create','Добавить','plus')}<button data-do="ok" aria-label="Выбрать"></button></div>`
  const links={library:'Медиатека',search:'Поиск',create:'Добавить',liked:'Любимые',feed:'Подборки',artists:'Артисты',settings:'Настройки'}
- const arcade=`<div class="badge"><i></i></div><header>SPOTYK<small>WEBB3.0 &nbsp; / &nbsp; MUSIC SYSTEM</small></header>
- <div class="arc-links">${Object.entries(links).map(([id,name],i)=>`<button data-do="${id}" style="--i:${i}"><small>0${i+1}</small>${name}</button>`).join('')}</div>
- <footer><div class="transport"></div><div class="arc-load"></div><div class="arc-info">PLAYER 01 <span>● SYSTEM READY</span></div></footer>`
  let mode='albums', index=0, albumIndex=0, items=[], beforeMenu
  function transport(){
-  const target=device.querySelector('.lcd > .transport,footer .transport')
+  const target=device.querySelector('.lcd > .transport')
   if(!target)return
   const playing=activeTrack&&!audio.paused
   const status=device.querySelector('.status span')
@@ -238,14 +235,14 @@ const themes = (() => {
     for(const {node,anchor} of pagesInPod){node.inert=false;anchor.after(node)}
    }
    document.body.dataset.theme=theme
-   device.innerHTML=theme==='ipod'?wheel:theme==='arcade'?arcade:''
+   device.innerHTML=theme==='ipod'?wheel:''
    if(theme==='ipod'){
     for(const {node} of pagesInPod)device.querySelector('.pod-pages').append(node)
     lastPage='home';trail=[]
    }
    mode='albums';index=0
   }
-  const visible=theme==='ipod'||current==='home'&&theme!=='green'
+  const visible=theme==='ipod'
   document.body.classList.toggle('on-device',visible)
   if(!visible)return
   if(theme==='ipod'){

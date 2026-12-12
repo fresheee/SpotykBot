@@ -194,15 +194,16 @@ with sync_playwright() as p:
     assert page.is_visible("#make-playlist")
     page.click(".wheel [data-do=back]")
     page.click(".wheel [data-do=settings]")
-    page.click("[data-theme-id=arcade]")
-    page.click(".arc-links [data-do=library]")
+    assert page.locator("[data-theme-id]").all_text_contents() == ["Зелёная", "2000s"]
+    page.click("[data-theme-id=green]")
+    page.click("nav [data-page=library]")
     assert page.evaluate("!audio.paused") and page.evaluate("audio.src") == src
     page.click("nav [data-page=home]")
     page.evaluate("write")
     page.reload()
-    page.wait_for_selector(".arc-links")
-    page.click(".arc-links [data-do=settings]")
-    page.click("[data-theme-id=green]")
+    page.wait_for_function("authenticated && state.options.theme === 'green'")
+    page.evaluate("state.options.theme = 'removed'; render()")
+    assert page.get_attribute("body", "data-theme") == "green"
     assert page.is_visible("#home-view .avatar")
     assert not errors, errors
     b.close()
